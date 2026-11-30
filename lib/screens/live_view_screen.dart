@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -40,18 +39,9 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
 
   Future<void> _initPlayer() async {
     try {
-      // 3. Aplica os parâmetros sem CUDA com AWAIT
-      if (!kIsWeb) {
-        // ignore: avoid_dynamic_calls
-        final dynamic native = _player.platform;
-        if (native.runtimeType.toString() == 'NativePlayer') {
-          await native.setProperty('hwdec', 'no');
-          await native.setProperty('rtsp_transport', 'tcp');
-          await native.setProperty('network-caching', '100');
-        }
-      }
+      await applyLiveStreamProperties(_player);
 
-      // 4. Abre o stream em tela cheia apenas após aplicar as flags
+      // Abre o stream só depois das flags (decode em software, RTSP por TCP).
       await _player.open(Media(widget.camera.rtspUrl), play: true);
     } catch (e) {
       debugPrint('Erro ao inicializar LiveView RTSP: $e');

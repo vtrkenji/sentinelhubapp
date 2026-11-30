@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -47,13 +46,7 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     );
 
     try {
-      if (!kIsWeb) {
-        final dynamic native = _player.platform;
-        if (native.runtimeType.toString() == 'NativePlayer') {
-          await native.setProperty('hwdec', 'auto-safe');
-        }
-      }
-
+      await applyLiveStreamProperties(_player);
       await _player.open(Media(streamUrl), play: true);
       if (mounted) {
         setState(() {

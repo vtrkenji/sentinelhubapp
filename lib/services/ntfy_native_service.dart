@@ -24,7 +24,7 @@ class NtfyNativeService {
     }
 
     // 1. Inicialização segura para Mobile e Desktop (Linux/Windows)
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit = AndroidInitializationSettings('@drawable/ic_stat_notify');
     const linuxInit = LinuxInitializationSettings(defaultActionName: 'Abrir');
     
     const initSettings = InitializationSettings(
@@ -98,6 +98,7 @@ class NtfyNativeService {
       priority: Priority.high,
       playSound: true,
       enableVibration: true,
+      icon: '@drawable/ic_stat_notify',
     );
 
     const notificationDetails = NotificationDetails(

@@ -55,6 +55,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Impeller/Vulkan derruba o processo em vários Galaxy (One UI).
+             O diálogo do sistema é "Sentinel-Hub está falhando". -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
             
     </application>
     

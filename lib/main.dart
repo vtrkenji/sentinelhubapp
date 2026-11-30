@@ -10,16 +10,18 @@ import 'package:media_kit/media_kit.dart';
 
 import 'config/app_config.dart';
 import 'firebase_options.dart';
+import 'screens/guard_screen.dart';
 import 'screens/home_screen.dart';
+import 'services/alert_history_service.dart';
 import 'services/app_globals.dart';
-import 'services/module_service.dart';
+import 'services/doorbell_alert.dart';
+import 'services/fcm_subscription_service.dart';
 
 // Global keys are provided by services/app_globals.dart
 
 // FCM global state
 const String _androidNotificationChannelId = 'campainha_alertas';
 const String _androidNotificationChannelName = 'Campainha';
-const String _defaultFcmTopic = 'campainha'; // Fallback for old modules
 
 late FlutterLocalNotificationsPlugin _fcmNotificationsPlugin;
 
@@ -39,16 +41,17 @@ Future<void> _initializeForegroundNotifications(
   FlutterLocalNotificationsPlugin plugin,
 ) async {
   const AndroidInitializationSettings initializationSettingsAndroid =
-      AndroidInitializationSettings('@mipmap/ic_launcher');
+      AndroidInitializationSettings('@drawable/ic_stat_notify');
 
   const initializationSettings = InitializationSettings(
     android: initializationSettingsAndroid,
   );
 
-  await plugin.initialize(
+    await plugin.initialize(
     initializationSettings,
     onDidReceiveNotificationResponse: (NotificationResponse response) {
       debugPrint('[kTsentinel FCM] Notificação tocada: ${response.payload ?? "sem payload"}');
+      openDoorbellAlerts();
     },
   );
 
@@ -76,9 +79,40 @@ void _showNtfyNotification(
         playSound: true,
         enableVibration: true,
         ticker: 'Campainha kTsentinel',
+        icon: '@drawable/ic_stat_notify',
       ),
     ),
     payload: 'campainha',
+  );
+}
+
+bool _pendingOpenAlerts = false;
+DateTime? _lastAlertsOpen;
+
+void openDoorbellAlerts() {
+  final now = DateTime.now();
+  if (_lastAlertsOpen != null && now.difference(_lastAlertsOpen!) < const Duration(seconds: 2)) {
+    return;
+  }
+  final nav = navigatorKey.currentState;
+  if (nav == null) {
+    _pendingOpenAlerts = true;
+    return;
+  }
+  _lastAlertsOpen = now;
+  nav.push(MaterialPageRoute(builder: (_) => const GuardScreen()));
+}
+
+Future<void> _recordPush(RemoteMessage message) async {
+  final alert = alertFromPush(
+    notificationTitle: message.notification?.title,
+    notificationBody: message.notification?.body,
+    data: message.data.map((key, value) => MapEntry(key, value.toString())),
+  );
+  await AlertHistoryService.persistIncoming(
+    alert.title,
+    alert.body,
+    id: message.messageId,
   );
 }
 
@@ -116,14 +150,16 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final plugin = _createLocalNotificationsPlugin();
     await _initializeForegroundNotifications(plugin);
 
-    final title = message.notification?.title ??
-        message.data['title'] ??
-        'Alerta kTsentinel';
-    final body = message.notification?.body ??
-        message.data['body'] ??
-        'Campainha acionada!';
-    _showNtfyNotification(plugin, title, body);
-    debugPrint('[kTsentinel FCM] Notificação local exibida em segundo plano');
+    await _recordPush(message);
+    // Com payload de notificação o Android já mostra o aviso. Um show() local
+    // aqui gerava o segundo balão (e, no Samsung, um ícone inválido derrubava o app).
+    if (message.notification == null) {
+      final alert = alertFromPush(
+        data: message.data.map((key, value) => MapEntry(key, value.toString())),
+      );
+      _showNtfyNotification(plugin, alert.title, alert.body);
+      debugPrint('[kTsentinel FCM] Notificação local exibida em segundo plano');
+    }
   } catch (e, stackTrace) {
     debugPrint('[kTsentinel FCM] Erro ao processar mensagem em segundo plano: $e\n$stackTrace');
   }
@@ -196,11 +232,18 @@ class _SentinelAppState extends State<SentinelApp> {
   @override
   void initState() {
     super.initState();
+    AlertHistoryService.instance.load();
     if (Platform.isAndroid) {
       _iniciarServicosComSeguranca();
     } else {
       debugPrint('[kTsentinel] Sistema operacional não Android: sem serviços de FCM.');
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pendingOpenAlerts) {
+        _pendingOpenAlerts = false;
+        openDoorbellAlerts();
+      }
+    });
   }
 
   Future<void> _iniciarServicosComSeguranca() async {
@@ -233,37 +276,44 @@ class _SentinelAppState extends State<SentinelApp> {
         debugPrint('[kTsentinel FCM] Permissões de notificação concedidas');
       } else {
         debugPrint('[kTsentinel FCM] Permissões de notificação não concedidas. Status: $status');
-        return;
       }
 
       final token = await FirebaseMessaging.instance.getToken();
       debugPrint('[kTsentinel FCM] Token FCM: $token');
 
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
         debugPrint('[kTsentinel FCM] Mensagem recebida em primeiro plano');
         debugPrint('[kTsentinel FCM] Título: ${message.notification?.title ?? message.data['title'] ?? 'sem título'}');
         debugPrint('[kTsentinel FCM] Corpo: ${message.notification?.body ?? message.data['body'] ?? 'sem corpo'}');
 
         try {
-          final title = message.notification?.title ??
-              message.data['title'] ??
-              'Alerta kTsentinel';
-          final body = message.notification?.body ??
-              message.data['body'] ??
-              'Campainha acionada!';
-          _showNtfyNotification(_fcmNotificationsPlugin, title, body);
+          final alert = alertFromPush(
+            notificationTitle: message.notification?.title,
+            notificationBody: message.notification?.body,
+            data: message.data.map((key, value) => MapEntry(key, value.toString())),
+          );
+          await AlertHistoryService.instance.addAlert(
+            AlertEntry(title: alert.title, body: alert.body, id: message.messageId),
+          );
+          _showNtfyNotification(_fcmNotificationsPlugin, alert.title, alert.body);
         } catch (e, stackTrace) {
           debugPrint('[kTsentinel FCM] Erro ao processar mensagem em primeiro plano: $e\n$stackTrace');
         }
       });
 
-      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) async {
         debugPrint('[kTsentinel FCM] Abertura via toque na notificação: ${message.data}');
+        await _recordPush(message);
+        await AlertHistoryService.instance.load();
+        openDoorbellAlerts();
       });
 
       final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
       if (initialMessage != null) {
         debugPrint('[kTsentinel FCM] Notificação aberta ao iniciar o app: ${initialMessage.data}');
+        await _recordPush(initialMessage);
+        await AlertHistoryService.instance.load();
+        openDoorbellAlerts();
       }
 
       // Subscribe to all module FCM topics
@@ -273,44 +323,8 @@ class _SentinelAppState extends State<SentinelApp> {
     }
   }
 
-  /// Subscribe to FCM topics of all saved modules.
-  /// Uses module-specific fcmtopic if available, otherwise falls back to default.
   Future<void> _subscribeToAllModuleTopics() async {
-    try {
-      final moduleService = ModuleService();
-      final modules = await moduleService.getModules();
-      
-      final Set<String> topicsToSubscribe = {};
-      
-      for (final module in modules) {
-        final fcmTopic = module.specificSettings['fcmtopic'] as String?;
-        if (fcmTopic != null && fcmTopic.isNotEmpty) {
-          topicsToSubscribe.add(fcmTopic);
-        } else {
-          // Use default topic for modules without explicit fcmtopic (backward compatibility)
-          topicsToSubscribe.add(_defaultFcmTopic);
-        }
-      }
-      
-      // Subscribe to each unique topic
-      for (final topic in topicsToSubscribe) {
-        try {
-          await FirebaseMessaging.instance.subscribeToTopic(topic);
-          debugPrint('[kTsentinel FCM] Inscrito no tópico "$topic"');
-        } catch (e) {
-          debugPrint('[kTsentinel FCM] Erro ao inscrever no tópico "$topic": $e');
-        }
-      }
-      
-      if (topicsToSubscribe.isEmpty) {
-        debugPrint('[kTsentinel FCM] Nenhum módulo configurado. Inscrito no tópico padrão "$_defaultFcmTopic"');
-        await FirebaseMessaging.instance.subscribeToTopic(_defaultFcmTopic);
-      }
-    } catch (e, stackTrace) {
-      debugPrint('[kTsentinel FCM] Erro ao inscrever em tópicos dos módulos: $e\n$stackTrace');
-      // Fallback to default topic
-      await FirebaseMessaging.instance.subscribeToTopic(_defaultFcmTopic);
-    }
+    await FcmSubscriptionService.subscribeToAllModuleTopics();
   }
 
   Future<void> _requestNotificationPermission() async {

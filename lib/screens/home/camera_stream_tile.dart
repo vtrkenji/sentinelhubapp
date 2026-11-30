@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -72,16 +71,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       }
 
       try {
-        if (!kIsWeb) {
-          final dynamic native = _player!.platform;
-          if (native.runtimeType.toString() == 'NativePlayer') {
-            await native.setProperty('hwdec', 'auto-safe');
-            await native.setProperty('force-seekable', 'yes');
-            await native.setProperty('untimed', 'yes');
-            await native.setProperty('demuxer-lavf-o', 'rtsp_transport=tcp');
-            await native.setProperty('network-timeout', '5');
-          }
-        }
+        await applyLiveStreamProperties(_player!);
       } catch (e) {
         debugPrint('Erro ao definir propriedades nativas: $e');
       }
