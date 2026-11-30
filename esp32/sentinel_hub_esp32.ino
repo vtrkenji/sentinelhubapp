@@ -1,4 +1,7 @@
 #include <WiFi.h>
+#include <esp_wifi.h>
+#include <WiFiClient.h>
+#include <HTTPClient.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <WiFiUdp.h>
@@ -32,8 +35,14 @@ String storedCamp2;
 String fcmTopic;
 
 bool shouldStartAP = false;
+bool httpPronto = false;
 unsigned long wifiAttemptStart = 0;
-const unsigned long WIFI_TIMEOUT_MS = 10000;
+unsigned long proximaWifiMs = 0;
+const unsigned long WIFI_TIMEOUT_MS = 20000;
+unsigned long proximoDuckMs = 0;
+wl_status_t ultimoWifi = WL_IDLE_STATUS;
+String duckdnsLast = "";
+String ipPublicoVisto = "";
 
 void handleRoot() {
   String html = R"rawliteral(
@@ -57,6 +66,12 @@ void handleRoot() {
   <div class="container">
     <h1>Configuração Gateway ESP32-C6 (RF)</h1>
     <form method="POST" action="/salvar">
+      <label for="ssid">Wi-Fi do cliente</label>
+      <input type="text" id="ssid" name="ssid" value=")rawliteral";
+  html += storedSsid;
+  html += R"rawliteral(" />
+      <label for="password">Senha do Wi-Fi</label>
+      <input type="password" id="password" name="password" autocomplete="new-password" />
       <label for="duckdom">DuckDNS Domínio</label>
       <input type="text" id="duckdom" name="duckdom" value=")rawliteral";
   html += storedDuckdom;
@@ -77,8 +92,8 @@ void handleRoot() {
   html += R"rawliteral(" />
       <button type="submit">Salvar configuração</button>
     </form>
-    <p>Este módulo RF não recebe Wi‑Fi nem Ntfy pelo formulário web.</p>
-    <p>IP do ESP32 no AP: 192.168.4.1</p>
+    <p>Conecte o celular na rede SentinelHub-Setup (senha sentinel123) e abra 192.168.4.1.</p>
+    <p>Se o Wi-Fi do cliente voltar, o portal fecha sozinho.</p>
   </div>
 </body>
 </html>
@@ -124,6 +139,7 @@ void handleStatus() {
   doc["camp1"] = storedCamp1;
   doc["camp2"] = storedCamp2;
   doc["fcmtopic"] = fcmTopic;
+  doc["duckdns"] = duckdnsLast;
   String payload;
   serializeJson(doc, payload);
   server.send(200, "application/json", payload);
@@ -135,9 +151,11 @@ void handleSalvar() {
   String camp1;
   String camp2;
   String newFcmTopic;
+  String novoSsid;
+  String novaSenha;
 
   if (server.hasArg("plain") && server.arg("plain").length() > 0) {
-    DynamicJsonDocument bodyDoc(512);
+    DynamicJsonDocument bodyDoc(1024);
     DeserializationError error = deserializeJson(bodyDoc, server.arg("plain"));
     if (error) {
       server.send(400, "application/json", "{\"error\": \"Payload JSON inválido\"}");
@@ -148,12 +166,18 @@ void handleSalvar() {
     camp1 = bodyDoc["camp1"].as<String>();
     camp2 = bodyDoc["camp2"].as<String>();
     newFcmTopic = bodyDoc["fcmtopic"].as<String>();
+    novoSsid = bodyDoc["ssid"] | "";
+    if (novoSsid.length() == 0) novoSsid = bodyDoc["wifi_ssid"] | "";
+    novaSenha = bodyDoc["password"] | "";
+    if (novaSenha.length() == 0) novaSenha = bodyDoc["wifi_password"] | "";
   } else {
     duckdom = server.arg("duckdom");
     ducktok = server.arg("ducktok");
     camp1 = server.arg("camp1");
     camp2 = server.arg("camp2");
     newFcmTopic = server.arg("fcmtopic");
+    novoSsid = server.arg("ssid");
+    novaSenha = server.arg("password");
   }
 
   if (newFcmTopic.length() == 0 || !validateFcmTopic(newFcmTopic)) {
@@ -166,13 +190,29 @@ void handleSalvar() {
   }
 
   preferences.putString("duckdom", duckdom);
-  preferences.putString("ducktok", ducktok);
+  if (ducktok.length() > 0) {
+    preferences.putString("ducktok", ducktok);
+    storedDucktok = ducktok;
+  }
   preferences.putString("camp1", camp1);
   preferences.putString("camp2", camp2);
   preferences.putString("fcmtopic", newFcmTopic);
 
+  if (novoSsid.length() > 0) {
+    const bool mudou = novoSsid != storedSsid || novaSenha.length() > 0;
+    preferences.putString("wifi_ssid", novoSsid);
+    storedSsid = novoSsid;
+    if (novaSenha.length() > 0) {
+      preferences.putString("wifi_password", novaSenha);
+      storedPassword = novaSenha;
+    }
+    if (mudou && storedPassword.length() > 0) {
+      WiFi.persistent(true);
+      WiFi.begin(storedSsid.c_str(), storedPassword.c_str());
+    }
+  }
+
   storedDuckdom = duckdom;
-  storedDucktok = ducktok;
   storedCamp1 = camp1;
   storedCamp2 = camp2;
   fcmTopic = newFcmTopic;
@@ -212,13 +252,30 @@ void handleDiscoveryRequest() {
   String payload;
   serializeJson(doc, payload);
   udp.beginPacket(udp.remoteIP(), udp.remotePort());
-  udp.write(payload.c_str());
+  udp.write(reinterpret_cast<const uint8_t*>(payload.c_str()), payload.length());
   udp.endPacket();
 }
 
 void handleNotFound() {
   server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString());
   server.send(302, "text/plain", "");
+}
+
+void abrirPortal(bool manterSta) {
+  if (!shouldStartAP) {
+    Serial.println("[NET] Portal SentinelHub-Setup (senha sentinel123) em http://192.168.4.1");
+  }
+  shouldStartAP = true;
+  WiFi.mode(manterSta ? WIFI_AP_STA : WIFI_AP);
+  startCaptivePortal();
+}
+
+void fecharPortal() {
+  dnsServer.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  shouldStartAP = false;
+  Serial.println("[NET] Rede do cliente conectada. Portal fechado.");
 }
 
 void startCaptivePortal() {
@@ -234,9 +291,40 @@ void startCaptivePortal() {
   server.begin();
 }
 
+void iniciarServicosSta() {
+  if (httpPronto) {
+    return;
+  }
+  Serial.printf("Conectado em: %s | IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+  server.on("/status", handleStatus);
+  server.on("/config", handleConfig);
+  server.on("/salvar", HTTP_POST, handleSalvar);
+  server.on("/trigger", []() {
+    server.send(200, "application/json", "{\"triggered\": true}");
+  });
+  server.onNotFound([]() {
+    server.send(404, "text/plain", "Not found");
+  });
+  server.begin();
+  udp.begin(DISCOVERY_PORT);
+  httpPronto = true;
+}
+
+bool temWifiNoChip() {
+  wifi_config_t conf = {};
+  return esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0] != 0;
+}
+
 bool connectToWiFi() {
   WiFi.mode(WIFI_STA);
-  WiFi.begin(storedSsid.c_str(), storedPassword.c_str());
+  WiFi.setAutoReconnect(true);
+  WiFi.persistent(true);
+  WiFi.setSleep(false);
+  if (storedSsid.length() > 0 && storedPassword.length() > 0) {
+    WiFi.begin(storedSsid.c_str(), storedPassword.c_str());
+  } else {
+    WiFi.begin();
+  }
   wifiAttemptStart = millis();
 
   while (millis() - wifiAttemptStart < WIFI_TIMEOUT_MS) {
@@ -246,6 +334,95 @@ bool connectToWiFi() {
     delay(500);
   }
   return false;
+}
+
+void updateDuckDNS(bool force) {
+  if (storedDuckdom.length() == 0 || storedDucktok.length() == 0) {
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  const unsigned long agora = millis();
+  if (!force && agora < proximoDuckMs) {
+    return;
+  }
+  String host = storedDuckdom;
+  host.toLowerCase();
+  host.replace("https://", "");
+  host.replace("http://", "");
+  host.replace(".duckdns.org", "");
+  int slash = host.indexOf('/');
+  if (slash >= 0) {
+    host = host.substring(0, slash);
+  }
+  host.trim();
+  if (host.length() == 0) {
+    return;
+  }
+
+  WiFiClient client;
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.setConnectTimeout(8000);
+  const String url = "http://www.duckdns.org/update?domains=" + host + "&token=" + storedDucktok + "&verbose=true";
+  if (!http.begin(client, url)) {
+    duckdnsLast = "begin_fail";
+    proximoDuckMs = agora + 15000;
+    return;
+  }
+  const int code = http.GET();
+  String body = http.getString();
+  http.end();
+  body.trim();
+  const int nl = body.indexOf('\n');
+  String status = nl < 0 ? body : body.substring(0, nl);
+  String ip = nl < 0 ? "" : body.substring(nl + 1);
+  const int nl2 = ip.indexOf('\n');
+  if (nl2 >= 0) ip = ip.substring(0, nl2);
+  status.trim();
+  ip.trim();
+  const bool ok = (code == 200 && status == "OK");
+  duckdnsLast = String(code) + " " + (ok ? "OK" : body);
+  if (ok && ip.length() > 0 && ip != ipPublicoVisto) {
+    Serial.printf("[DuckDNS] IPv4 publico agora %s\n", ip.c_str());
+    ipPublicoVisto = ip;
+  } else {
+    Serial.printf("[DuckDNS] %s\n", duckdnsLast.c_str());
+  }
+  proximoDuckMs = agora + (ok ? 45000UL : 15000UL);
+}
+
+void manterWiFi() {
+  if (WiFi.status() == WL_CONNECTED) {
+    return;
+  }
+  if (!shouldStartAP && storedSsid.length() == 0 && !temWifiNoChip()) {
+    return;
+  }
+  const unsigned long agora = millis();
+  if (agora < proximaWifiMs) {
+    return;
+  }
+  proximaWifiMs = agora + 10000;
+  Serial.println("[NET] Tentando a rede salva de novo...");
+  if (!shouldStartAP) {
+    WiFi.mode(WIFI_STA);
+  }
+  WiFi.setAutoReconnect(true);
+  if (storedSsid.length() > 0 && storedPassword.length() > 0) {
+    WiFi.begin(storedSsid.c_str(), storedPassword.c_str());
+  } else {
+    WiFi.begin();
+  }
+}
+
+void tickDuckDNS() {
+  manterWiFi();
+  const wl_status_t st = WiFi.status();
+  const bool reconectou = (st == WL_CONNECTED && ultimoWifi != WL_CONNECTED);
+  ultimoWifi = st;
+  updateDuckDNS(reconectou);
 }
 
 void loadPreferences() {
@@ -262,42 +439,53 @@ void loadPreferences() {
 
 void setup() {
   Serial.begin(115200);
+  delay(300);
+  Serial.println("\n[C6] boot");
   pinMode(CONFIG_PIN, INPUT_PULLUP);
   loadPreferences();
 
   WiFi.mode(WIFI_STA);
-  bool configPressed = digitalRead(CONFIG_PIN) == LOW;
-  bool hasWifiConfig = storedSsid.length() > 0 && storedPassword.length() > 0;
-
-  if (!hasWifiConfig || configPressed || !connectToWiFi()) {
-    shouldStartAP = true;
+  WiFi.setAutoReconnect(true);
+  WiFi.persistent(true);
+  if (storedSsid.length() == 0) {
+    wifi_config_t conf = {};
+    if (esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0] != 0) {
+      storedSsid = reinterpret_cast<const char*>(conf.sta.ssid);
+    }
   }
+  bool configPressed = digitalRead(CONFIG_PIN) == LOW;
+  bool hasWifiConfig = temWifiNoChip() || (storedSsid.length() > 0 && storedPassword.length() > 0);
+  Serial.printf("[C6] wifi salvo=%d botao=%d\n", hasWifiConfig, configPressed);
 
-  if (shouldStartAP) {
-    startCaptivePortal();
+  // Sem rede, ou botão: portal na hora. Com rede salva: tenta entrar e, se falhar, abre o portal
+  // sem parar de tentar — a queda de luz fecha o portal sozinha quando o roteador volta.
+  if (!hasWifiConfig || configPressed) {
+    abrirPortal(false);
     udp.begin(DISCOVERY_PORT);
+  } else if (connectToWiFi()) {
+    iniciarServicosSta();
   } else {
-    WiFi.mode(WIFI_STA);
-    Serial.printf("Conectado em: %s | IP: %s\n", storedSsid.c_str(), WiFi.localIP().toString().c_str());
-
-    server.on("/status", handleStatus);
-    server.on("/config", handleConfig);
-    server.on("/salvar", HTTP_POST, handleSalvar);
-    server.on("/trigger", []() {
-      server.send(200, "application/json", "{\"triggered\": true}");
-    });
-    server.onNotFound([]() {
-      server.send(404, "text/plain", "Not found");
-    });
-    server.begin();
+    abrirPortal(true);
     udp.begin(DISCOVERY_PORT);
   }
 }
 
 void loop() {
+  const bool naRede = WiFi.status() == WL_CONNECTED && WiFi.localIP()[0] != 0 && WiFi.localIP() != IPAddress(192, 168, 4, 1);
+  if (naRede) {
+    if (shouldStartAP) {
+      fecharPortal();
+    }
+    iniciarServicosSta();
+    server.handleClient();
+    handleDiscoveryRequest();
+    tickDuckDNS();
+    return;
+  }
   if (shouldStartAP) {
     dnsServer.processNextRequest();
+    server.handleClient();
+    handleDiscoveryRequest();
   }
-  server.handleClient();
-  handleDiscoveryRequest();
+  manterWiFi();
 }
