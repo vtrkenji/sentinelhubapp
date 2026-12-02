@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -18,6 +20,9 @@ class LiveViewScreen extends StatefulWidget {
 class _LiveViewScreenState extends State<LiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
+  Timer? _pictureWatch;
+  var _reopenAttempts = 0;
+  String? _pictureError;
 
   @override
   void initState() {
@@ -41,8 +46,11 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     try {
       await applyLiveStreamProperties(_player);
 
-      // Abre o stream só depois das flags (decode em software, RTSP por TCP).
-      await _player.open(Media(widget.camera.rtspUrl), play: true);
+      // Substream quando existir: o fluxo principal estoura o decode do celular
+      // de noite, quando o infravermelho aumenta a taxa de bits.
+      final streamUrl = widget.camera.activeRtspUrl;
+      await _player.open(Media(streamUrl), play: true);
+      _armPictureWatch(streamUrl);
     } catch (e) {
       debugPrint('Erro ao inicializar LiveView RTSP: $e');
       if (!mounted) return;
@@ -53,8 +61,30 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     }
   }
 
+  void _armPictureWatch(String streamUrl) {
+    _pictureWatch?.cancel();
+    _pictureWatch = Timer(const Duration(seconds: 12), () async {
+      if (!mounted || livePictureReady(_player)) return;
+      if (_reopenAttempts < 1) {
+        _reopenAttempts++;
+        try {
+          await _player.open(Media(streamUrl), play: true);
+        } catch (e) {
+          debugPrint('Erro ao reabrir o RTSP: $e');
+        }
+        if (mounted) _armPictureWatch(streamUrl);
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _pictureError = 'Sem imagem. O Wi-Fi ou o DVR não entregou o vídeo.';
+      });
+    });
+  }
+
   @override
   void dispose() {
+    _pictureWatch?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -71,25 +101,28 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
         fit: StackFit.expand,
         children: [
           Container(color: AppConfig.backgroundColor),
-          StreamBuilder<Object>(
-            stream: _player.stream.error,
-            builder: (context, errorSnapshot) {
-              if (errorSnapshot.hasData) {
-                return Center(
-                    child: Text('Erro: ${errorSnapshot.data.toString()}'));
+          Video(controller: _videoController),
+          StreamBuilder<int?>(
+            stream: _player.stream.width,
+            builder: (context, widthSnapshot) {
+              final width = widthSnapshot.data ?? _player.state.width ?? 0;
+              if (width > 0 || _pictureError != null) {
+                return const SizedBox.shrink();
               }
-              return StreamBuilder<bool>(
-                stream: _player.stream.buffering,
-                builder: (context, bufferingSnapshot) {
-                  final isBuffering = bufferingSnapshot.data ?? true;
-                  if (isBuffering) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  return Video(controller: _videoController);
-                },
-              );
+              return const Center(child: CircularProgressIndicator());
             },
           ),
+          if (_pictureError != null)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _pictureError!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppConfig.textColor),
+                ),
+              ),
+            ),
         ],
       ),
     );

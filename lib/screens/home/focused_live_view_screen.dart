@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -19,8 +21,11 @@ class FocusedLiveViewScreen extends StatefulWidget {
 class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
+  var _playerReady = false;
   bool _isInitialized = false;
   bool _isFullScreen = false;
+  Timer? _pictureWatch;
+  var _reopenAttempts = 0;
 
   @override
   void initState() {
@@ -40,6 +45,7 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     }
 
     _player = Player();
+    _playerReady = true;
     _videoController = VideoController(
       _player,
       configuration: getVideoControllerConfiguration(),
@@ -48,6 +54,7 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     try {
       await applyLiveStreamProperties(_player);
       await _player.open(Media(streamUrl), play: true);
+      _armPictureWatch(streamUrl);
       if (mounted) {
         setState(() {
           _isInitialized = true;
@@ -63,9 +70,29 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     }
   }
 
+  void _armPictureWatch(String streamUrl) {
+    _pictureWatch?.cancel();
+    _pictureWatch = Timer(const Duration(seconds: 12), () async {
+      if (!mounted || livePictureReady(_player)) return;
+      if (_reopenAttempts < 1) {
+        _reopenAttempts++;
+        try {
+          await _player.open(Media(streamUrl), play: true);
+        } catch (e) {
+          debugPrint('Erro ao reabrir o RTSP: $e');
+        }
+        if (mounted) _armPictureWatch(streamUrl);
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _isInitialized = false);
+    });
+  }
+
   @override
   void dispose() {
-    _player.dispose();
+    _pictureWatch?.cancel();
+    if (_playerReady) _player.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }

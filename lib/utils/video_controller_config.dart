@@ -27,13 +27,33 @@ VideoControllerConfiguration getVideoControllerConfiguration() {
 
 /// Aplica as mesmas opções de RTSP em todas as telas, depois do player existir.
 /// O `hwdec` da configuração sozinho não impede um `setProperty` posterior.
+///
+/// O DVR de noite manda bem mais dados (infravermelho deixa a imagem ruidosa).
+/// No Wi-Fi do celular isso atrasa o primeiro quadro: com timeout curto e o
+/// stream tratado como arquivo, o mpv fica carregando e a tela permanece preta.
 Future<void> applyLiveStreamProperties(Player player) async {
   if (kIsWeb) return;
   final dynamic native = player.platform;
   if (native.runtimeType.toString() != 'NativePlayer') return;
   await native.setProperty('hwdec', 'no');
-  await native.setProperty('force-seekable', 'yes');
   await native.setProperty('untimed', 'yes');
-  await native.setProperty('demuxer-lavf-o', 'rtsp_transport=tcp');
-  await native.setProperty('network-timeout', '5');
+  await native.setProperty('video-sync', 'desync');
+  // Só descarta na hora de desenhar. Descartar no decoder pode perder o
+  // quadro-chave de um substream com menos de 15 fps e a tela fica preta.
+  await native.setProperty('framedrop', 'vo');
+  await native.setProperty('cache', 'yes');
+  await native.setProperty('cache-secs', '1');
+  await native.setProperty('cache-pause', 'no');
+  await native.setProperty('cache-pause-initial', 'no');
+  await native.setProperty('demuxer-readahead-secs', '1');
+  await native.setProperty(
+    'demuxer-lavf-o',
+    'rtsp_transport=tcp,stimeout=20000000',
+  );
+  await native.setProperty('network-timeout', '20');
+}
+
+bool livePictureReady(Player player) {
+  final width = player.state.width;
+  return width != null && width > 0;
 }

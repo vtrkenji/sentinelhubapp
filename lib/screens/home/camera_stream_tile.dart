@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -29,6 +31,8 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
   bool _isConnecting = false;
   bool _hasError = false;
   bool _isMuted = true;
+  Timer? _pictureWatch;
+  var _reopenAttempts = 0;
 
   Future<void> _connect() async {
     if (_isPlaying || _isConnecting) return;
@@ -50,6 +54,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     setState(() {
       _isConnecting = true;
       _hasError = false;
+      _reopenAttempts = 0;
     });
 
     try {
@@ -87,6 +92,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       });
 
       await _player!.open(Media(streamUrl), play: true);
+      _armPictureWatch(streamUrl);
 
       if (mounted) {
         setState(() {
@@ -114,7 +120,28 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     });
   }
 
+  void _armPictureWatch(String streamUrl) {
+    _pictureWatch?.cancel();
+    _pictureWatch = Timer(const Duration(seconds: 12), () async {
+      final player = _player;
+      if (!mounted || player == null || livePictureReady(player)) return;
+      if (_reopenAttempts < 1) {
+        _reopenAttempts++;
+        try {
+          await player.open(Media(streamUrl), play: true);
+        } catch (e) {
+          debugPrint('Erro ao reabrir o RTSP: $e');
+        }
+        if (mounted) _armPictureWatch(streamUrl);
+        return;
+      }
+      if (!mounted) return;
+      setState(() => _hasError = true);
+    });
+  }
+
   void _disconnect() {
+    _pictureWatch?.cancel();
     _activeTileIds.remove(widget.camera.id);
     _player?.dispose();
     if (mounted) {
@@ -129,6 +156,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
 
   @override
   void dispose() {
+    _pictureWatch?.cancel();
     _activeTileIds.remove(widget.camera.id);
     _player?.dispose();
     super.dispose();
@@ -225,7 +253,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
           stream: _player!.stream.buffering,
           builder: (context, snapshot) {
             final isBuffering = snapshot.data ?? false;
-            if (isBuffering) {
+            if (isBuffering && !_hasError) {
               return const Center(
                 child: SizedBox(
                   width: 24,
