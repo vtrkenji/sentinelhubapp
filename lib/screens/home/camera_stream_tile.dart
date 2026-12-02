@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -29,6 +31,11 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
   bool _isConnecting = false;
   bool _hasError = false;
   bool _isMuted = true;
+  bool _hasAudio = false;
+  bool _audioFailed = false;
+  bool _linkFailed = false;
+  bool _videoFailed = false;
+  Timer? _stallWatch;
 
   Future<void> _connect() async {
     if (_isPlaying || _isConnecting) return;
@@ -47,9 +54,14 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       return;
     }
 
+    _stallWatch?.cancel();
     setState(() {
       _isConnecting = true;
       _hasError = false;
+      _hasAudio = false;
+      _audioFailed = false;
+      _linkFailed = false;
+      _videoFailed = false;
     });
 
     try {
@@ -76,13 +88,16 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
         debugPrint('Erro ao definir propriedades nativas: $e');
       }
 
-      _player!.stream.error.listen((error) {
-        // RTSP costuma logar erro de áudio ou de rede mesmo com a imagem ok.
-        // Cobrir o vídeo nesse caso é o aviso falso "verifique a câmera".
-        debugPrint('Aviso no player da câmera ${widget.camera.name}: $error');
+      _player!.stream.error.listen(_onPlayerError);
+      _player!.stream.tracks.listen((tracks) {
+        final hasAudio = tracks.audio.any((track) => track.id != 'auto' && track.id != 'no');
+        if (!mounted || hasAudio == _hasAudio) return;
+        setState(() => _hasAudio = hasAudio);
       });
+      _player!.stream.width.listen((_) => _clearLinkAndVideoIfPictureReady());
 
       await _player!.open(Media(streamUrl), play: true);
+      _armStallWatch();
 
       if (mounted) {
         setState(() {
@@ -102,6 +117,48 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     }
   }
 
+  void _onPlayerError(String error) {
+    debugPrint('Aviso no player da câmera ${widget.camera.name}: $error');
+    if (!mounted || _player == null) return;
+    final text = error.toLowerCase();
+    final audioProblem = text.contains('audio');
+    if (audioProblem) {
+      if (!_audioFailed) setState(() => _audioFailed = true);
+      return;
+    }
+    if (livePictureReady(_player!)) return;
+    final linkProblem = text.contains('tcp') ||
+        text.contains('udp') ||
+        text.contains('timeout') ||
+        text.contains('network') ||
+        text.contains('connection') ||
+        text.contains('rtsp');
+    setState(() {
+      if (linkProblem) _linkFailed = true;
+      _videoFailed = true;
+    });
+  }
+
+  void _clearLinkAndVideoIfPictureReady() {
+    if (!mounted || _player == null || !livePictureReady(_player!)) return;
+    if (!_linkFailed && !_videoFailed) return;
+    setState(() {
+      _linkFailed = false;
+      _videoFailed = false;
+    });
+  }
+
+  void _armStallWatch() {
+    _stallWatch?.cancel();
+    _stallWatch = Timer(const Duration(seconds: 20), () {
+      if (!mounted || _player == null || livePictureReady(_player!)) return;
+      setState(() {
+        _linkFailed = true;
+        _videoFailed = true;
+      });
+    });
+  }
+
   void _toggleMute() {
     if (_player == null || !mounted) return;
     setState(() {
@@ -111,6 +168,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
   }
 
   void _disconnect() {
+    _stallWatch?.cancel();
     _activeTileIds.remove(widget.camera.id);
     _player?.dispose();
     if (mounted) {
@@ -125,6 +183,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
 
   @override
   void dispose() {
+    _stallWatch?.cancel();
     _activeTileIds.remove(widget.camera.id);
     _player?.dispose();
     super.dispose();
@@ -203,25 +262,12 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
         Container(color: AppConfig.backgroundColor),
         Video(controller: _videoController!, fit: BoxFit.cover),
 
-        if (_hasError)
-          Container(
-            color: AppConfig.backgroundColor.withValues(alpha: 0.75),
-            alignment: Alignment.center,
-            child: const Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Text(
-                'Erro ao exibir vídeo.\nVerifique a câmera e a conexão.',
-                style: TextStyle(color: AppConfig.textColor, fontSize: 14),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-
         StreamBuilder<bool>(
           stream: _player!.stream.buffering,
           builder: (context, snapshot) {
             final isBuffering = snapshot.data ?? false;
-            if (isBuffering && !_hasError) {
+            final waiting = isBuffering && !_videoFailed && !livePictureReady(_player!);
+            if (waiting) {
               return const Center(
                 child: SizedBox(
                   width: 24,
@@ -232,6 +278,22 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
             }
             return const SizedBox.shrink();
           },
+        ),
+
+        Positioned(
+          left: 8,
+          bottom: 8,
+          child: Row(
+            children: [
+              _signal(Icons.wifi, _linkFailed, 'Conexão'),
+              const SizedBox(width: 4),
+              _signal(Icons.videocam, _videoFailed, 'Vídeo'),
+              if (_hasAudio) ...[
+                const SizedBox(width: 4),
+                _signal(Icons.volume_up, _audioFailed, 'Áudio'),
+              ],
+            ],
+          ),
         ),
 
         Positioned(
@@ -268,7 +330,9 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: _hasError ? AppConfig.alertColor : AppConfig.accentColor,
+                          color: (_linkFailed || _videoFailed)
+                              ? AppConfig.alertColor
+                              : AppConfig.accentColor,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -307,6 +371,18 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _signal(IconData icon, bool failed, String tip) {
+    return Tooltip(
+      message: failed ? '$tip com falha' : tip,
+      child: Icon(
+        icon,
+        size: 16,
+        color: failed ? AppConfig.alertColor : Colors.white,
+        shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
+      ),
     );
   }
 
