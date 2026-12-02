@@ -55,5 +55,13 @@ Future<void> applyLiveStreamProperties(Player player) async {
 
 bool livePictureReady(Player player) {
   final width = player.state.width;
-  return width != null && width > 0;
+  if (width != null && width > 0) return true;
+  // No Android o dw/dh às vezes chega como double e o player não preenche
+  // state.width. A imagem já está na tela, mas o app achava que não havia vídeo.
+  final params = player.state.videoParams;
+  bool positive(int? value) => value != null && value > 0;
+  return positive(params.dw) ||
+      positive(params.dh) ||
+      positive(params.w) ||
+      positive(params.h);
 }

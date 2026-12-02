@@ -21,7 +21,6 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
   Timer? _pictureWatch;
-  var _reopenAttempts = 0;
   String? _pictureError;
 
   @override
@@ -50,7 +49,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
       // de noite, quando o infravermelho aumenta a taxa de bits.
       final streamUrl = widget.camera.activeRtspUrl;
       await _player.open(Media(streamUrl), play: true);
-      _armPictureWatch(streamUrl);
+      _armPictureWatch();
     } catch (e) {
       debugPrint('Erro ao inicializar LiveView RTSP: $e');
       if (!mounted) return;
@@ -61,21 +60,10 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     }
   }
 
-  void _armPictureWatch(String streamUrl) {
+  void _armPictureWatch() {
     _pictureWatch?.cancel();
-    _pictureWatch = Timer(const Duration(seconds: 12), () async {
+    _pictureWatch = Timer(const Duration(seconds: 20), () {
       if (!mounted || livePictureReady(_player)) return;
-      if (_reopenAttempts < 1) {
-        _reopenAttempts++;
-        try {
-          await _player.open(Media(streamUrl), play: true);
-        } catch (e) {
-          debugPrint('Erro ao reabrir o RTSP: $e');
-        }
-        if (mounted) _armPictureWatch(streamUrl);
-        return;
-      }
-      if (!mounted) return;
       setState(() {
         _pictureError = 'Sem imagem. O Wi-Fi ou o DVR não entregou o vídeo.';
       });

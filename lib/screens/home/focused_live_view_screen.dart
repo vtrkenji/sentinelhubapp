@@ -25,7 +25,6 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
   bool _isInitialized = false;
   bool _isFullScreen = false;
   Timer? _pictureWatch;
-  var _reopenAttempts = 0;
 
   @override
   void initState() {
@@ -54,7 +53,7 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     try {
       await applyLiveStreamProperties(_player);
       await _player.open(Media(streamUrl), play: true);
-      _armPictureWatch(streamUrl);
+      _armPictureWatch();
       if (mounted) {
         setState(() {
           _isInitialized = true;
@@ -70,21 +69,10 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     }
   }
 
-  void _armPictureWatch(String streamUrl) {
+  void _armPictureWatch() {
     _pictureWatch?.cancel();
-    _pictureWatch = Timer(const Duration(seconds: 12), () async {
+    _pictureWatch = Timer(const Duration(seconds: 20), () {
       if (!mounted || livePictureReady(_player)) return;
-      if (_reopenAttempts < 1) {
-        _reopenAttempts++;
-        try {
-          await _player.open(Media(streamUrl), play: true);
-        } catch (e) {
-          debugPrint('Erro ao reabrir o RTSP: $e');
-        }
-        if (mounted) _armPictureWatch(streamUrl);
-        return;
-      }
-      if (!mounted) return;
       setState(() => _isInitialized = false);
     });
   }
