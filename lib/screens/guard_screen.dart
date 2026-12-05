@@ -21,6 +21,7 @@ class _GuardScreenState extends State<GuardScreen> {
   List<GuardWindow> _windows = [];
   Map<String, dynamic> _settings = {};
   List<Map<String, dynamic>> _events = [];
+  List<Map<String, dynamic>> _cameras = [];
   bool _showAll = false;
   Map<String, String> _headers = {};
   String _baseUrl = '';
@@ -77,6 +78,7 @@ class _GuardScreenState extends State<GuardScreen> {
       final st = await _service.status();
       final sch = await _service.loadSchedule();
       final cfg = await _service.loadSettings();
+      final cams = await _service.cameras();
       if (!mounted) return;
       setState(() {
         _needsSetup = false;
@@ -85,6 +87,7 @@ class _GuardScreenState extends State<GuardScreen> {
         _scheduleEnabled = sch.enabled;
         _windows = sch.windows;
         _settings = cfg;
+        _cameras = cams;
       });
     } catch (e) {
       if (!mounted) return;
@@ -395,6 +398,24 @@ class _GuardScreenState extends State<GuardScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          const Text('Funções',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (_cameras.isEmpty)
+            const Card(
+              color: AppConfig.cardColor,
+              child: ListTile(
+                title: Text('Câmeras'),
+                subtitle: Text(
+                    'Varanda avisa na hora com pessoa. O portão avisa na linha ou após 5 segundos parado.'),
+              ),
+            )
+          else
+            for (final cam in _cameras) ...[
+              _cameraModeCard(cam),
+              const SizedBox(height: 8),
+            ],
+          const SizedBox(height: 8),
           Card(
             color: AppConfig.cardColor,
             child: SwitchListTile(
@@ -497,9 +518,9 @@ class _GuardScreenState extends State<GuardScreen> {
         _switch('Enviar notificações', 'Desligado = só registra o histórico',
             'notify'),
         _switch('Só permanência e entrada',
-            'Pessoa passando não avisa; avisa se parar ou cruzar a linha',
+            'Vale só na câmera sem modo próprio. Varanda e portão usam os interruptores do Controle.',
             'behaviorOnly'),
-        _switch('Só avisar com pessoa', 'Ignora carros, animais e sombras',
+        _switch('Só avisar com pessoa', 'Ignora carro, gato, pássaro e sombra',
             'requirePerson'),
         _slider('Sensibilidade', 'sensitivity', 1, 10, 9, (v) => '${v.round()}',
             hint: 'Maior = detecta movimentos menores'),
@@ -515,6 +536,43 @@ class _GuardScreenState extends State<GuardScreen> {
         _slider('Espaço máximo das fotos', 'maxSnapshotsMb', 50, 5000, 99,
             (v) => '${v.round()} MB'),
       ],
+    );
+  }
+
+  Widget _cameraModeCard(Map<String, dynamic> cam) {
+    final name = (cam['name'] ?? 'Câmera').toString();
+    final balcony = name.toLowerCase().contains('varanda');
+    if (balcony) {
+      final on = cam['behaviorOnly'] == false;
+      return Card(
+        color: AppConfig.cardColor,
+        child: SwitchListTile(
+          title: Text('$name · presença'),
+          subtitle: const Text(
+              'Ligado: avisa na hora se uma pessoa aparecer. Gato, pássaro e sombra não disparam.'),
+          value: on,
+          activeThumbColor: AppConfig.accentColor,
+          onChanged: (v) => _run(() =>
+              _service.saveGeometry(cam, {'behaviorOnly': !v})),
+        ),
+      );
+    }
+    final seconds = (cam['loiterSeconds'] as num?)?.round();
+    final on = seconds != null;
+    return Card(
+      color: AppConfig.cardColor,
+      child: SwitchListTile(
+        title: Text('$name · portão'),
+        subtitle: Text(on
+            ? 'Ligado: avisa se cruzar a linha ou ficar parado ${seconds}s na frente.'
+            : 'Desligado: não avisa permanência. A linha do portão continua.'),
+        value: on,
+        activeThumbColor: AppConfig.accentColor,
+        onChanged: (v) => _run(() => _service.saveGeometry(cam, {
+              'loiterSeconds': v ? (seconds ?? 5) : null,
+              'behaviorOnly': true,
+            })),
+      ),
     );
   }
 

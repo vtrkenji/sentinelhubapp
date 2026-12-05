@@ -36,6 +36,25 @@ class GuardStatus {
   final int cameras;
 }
 
+/// Corpo do PUT de geometria. Mantém zonas e a linha; só troca o que veio no patch.
+Map<String, dynamic> geometryBody(
+    Map<String, dynamic> camera, Map<String, dynamic> patch) {
+  final loiter = patch.containsKey('loiterSeconds')
+      ? patch['loiterSeconds']
+      : camera['loiterSeconds'];
+  final behavior = patch.containsKey('behaviorOnly')
+      ? patch['behaviorOnly']
+      : camera['behaviorOnly'];
+  return {
+    'ignore_zones': camera['ignoreZones'] ?? [],
+    'include_zones': camera['includeZones'] ?? [],
+    'tripwires': camera['tripwires'] ?? [],
+    'loiter_seconds': loiter,
+    'loiter_zone': camera['loiterZone'] ?? [],
+    if (behavior is bool) 'behavior_only': behavior,
+  };
+}
+
 class GuardException implements Exception {
   GuardException(this.message);
   final String message;
@@ -165,6 +184,35 @@ class GuardService {
 
   Future<String> snapshotUrl(int id) async =>
       '${await loadUrl()}/v1/snapshot?id=$id';
+
+  Future<List<Map<String, dynamic>>> cameras() async {
+    final url = await loadUrl();
+    final token = await loadToken();
+    if (url.isEmpty || token.isEmpty) {
+      throw GuardException('Informe o endereço e o token do Guard.');
+    }
+    try {
+      final r = await http.get(Uri.parse('$url/v1/cameras'), headers: {
+        'Authorization': 'Bearer $token'
+      }).timeout(const Duration(seconds: 10));
+      if (r.statusCode == 401) throw GuardException('Token inválido.');
+      final data = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      if (r.statusCode != 200 || data['ok'] != true) {
+        throw GuardException((data['error'] ?? 'Erro ${r.statusCode}').toString());
+      }
+      return (data['result'] as List).cast<Map<String, dynamic>>();
+    } on GuardException {
+      rethrow;
+    } catch (_) {
+      throw GuardException('Não foi possível falar com o Guard.');
+    }
+  }
+
+  Future<void> saveGeometry(
+      Map<String, dynamic> camera, Map<String, dynamic> patch) {
+    return _call('PUT', '/v1/cameras/${camera['id']}/geometry',
+        body: geometryBody(camera, patch));
+  }
 
   Future<Map<String, dynamic>> loadSettings() => _call('GET', '/v1/settings');
 
