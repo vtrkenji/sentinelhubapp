@@ -6,7 +6,10 @@ import '../services/guard_service.dart';
 import '../services/monitoring_service.dart';
 
 class GuardScreen extends StatefulWidget {
-  const GuardScreen({super.key});
+  const GuardScreen({super.key, this.focusEventId});
+
+  /// Evento do push do Guard. A aba de alertas abre a foto desse id.
+  final int? focusEventId;
 
   @override
   State<GuardScreen> createState() => _GuardScreenState();
@@ -29,6 +32,7 @@ class _GuardScreenState extends State<GuardScreen> {
   bool _loading = true;
   bool _needsSetup = false;
   String? _error;
+  bool _openedFocus = false;
   final _urlCtrl = TextEditingController();
   final _tokenCtrl = TextEditingController();
 
@@ -71,6 +75,7 @@ class _GuardScreenState extends State<GuardScreen> {
       _events = ev;
       _headers = await _service.authHeaders();
       _baseUrl = await _service.loadUrl();
+      _openFocusedEvent();
     } catch (e) {
       _error = e.toString();
     }
@@ -331,6 +336,33 @@ class _GuardScreenState extends State<GuardScreen> {
     );
   }
 
+  void _openFocusedEvent() {
+    final id = widget.focusEventId;
+    if (id == null || _openedFocus) return;
+    Map<String, dynamic>? event;
+    for (final e in _events) {
+      if (e['id'] == id) event = e;
+    }
+    if (event == null) return;
+    _openedFocus = true;
+    final captured = event;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showSnapshot(captured);
+    });
+  }
+
+  void _showSnapshot(Map<String, dynamic> event) {
+    final id = event['id'];
+    showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        child: InteractiveViewer(
+          child: Image.network('$_baseUrl/v1/snapshot?id=$id', headers: _headers),
+        ),
+      ),
+    );
+  }
+
   String _fmt(DateTime t) {
     final l = t.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
@@ -361,15 +393,7 @@ class _GuardScreenState extends State<GuardScreen> {
         title: Text('$kind • ${e['cameraName'] ?? ''}'),
         subtitle: Text(
             '${_fmt(t)} • ${sent ? 'notificado' : 'só registro (${e['reason'] ?? '-'})'}'),
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (_) => Dialog(
-            child: InteractiveViewer(
-              child: Image.network('$_baseUrl/v1/snapshot?id=$id',
-                  headers: _headers),
-            ),
-          ),
-        ),
+        onTap: () => _showSnapshot(e),
       ),
     );
   }

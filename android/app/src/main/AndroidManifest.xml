@@ -55,6 +55,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- O Guard manda o aviso neste canal (som e heads-up). Sem isto o
+             Android cria um canal mudo e a notificação fica só na bandeja. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="campainha_alertas" />
         <!-- Impeller/Vulkan derruba o processo em vários Galaxy (One UI).
              O diálogo do sistema é "Sentinel-Hub está falhando". -->
         <meta-data

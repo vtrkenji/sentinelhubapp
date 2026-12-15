@@ -51,7 +51,7 @@ Future<void> _initializeForegroundNotifications(
     initializationSettings,
     onDidReceiveNotificationResponse: (NotificationResponse response) {
       debugPrint('[kTsentinel FCM] Notificação tocada: ${response.payload ?? "sem payload"}');
-      openDoorbellAlerts();
+      openAlert(alertFromPayload(response.payload));
     },
   );
 
@@ -60,15 +60,11 @@ Future<void> _initializeForegroundNotifications(
   await androidPlugin?.createNotificationChannel(_highPriorityChannel);
 }
 
-void _showNtfyNotification(
-  FlutterLocalNotificationsPlugin plugin,
-  String title,
-  String body,
-) {
+void _showAlertNotification(FlutterLocalNotificationsPlugin plugin, IncomingAlert alert) {
   plugin.show(
     DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    title,
-    body,
+    alert.title,
+    alert.body,
     NotificationDetails(
       android: AndroidNotificationDetails(
         _androidNotificationChannelId,
@@ -82,33 +78,39 @@ void _showNtfyNotification(
         icon: '@drawable/ic_stat_notify',
       ),
     ),
-    payload: 'campainha',
+    payload: alert.encode(),
   );
 }
 
-bool _pendingOpenAlerts = false;
-DateTime? _lastAlertsOpen;
+IncomingAlert? _pendingAlert;
+DateTime? _lastAlertOpen;
 
-void openDoorbellAlerts() {
-  final now = DateTime.now();
-  if (_lastAlertsOpen != null && now.difference(_lastAlertsOpen!) < const Duration(seconds: 2)) {
-    return;
-  }
-  final nav = navigatorKey.currentState;
-  if (nav == null) {
-    _pendingOpenAlerts = true;
-    return;
-  }
-  _lastAlertsOpen = now;
-  nav.push(MaterialPageRoute(builder: (_) => const GuardScreen()));
-}
-
-Future<void> _recordPush(RemoteMessage message) async {
-  final alert = alertFromPush(
+IncomingAlert alertFromMessage(RemoteMessage message) {
+  return alertFromPush(
     notificationTitle: message.notification?.title,
     notificationBody: message.notification?.body,
     data: message.data.map((key, value) => MapEntry(key, value.toString())),
   );
+}
+
+void openAlert(IncomingAlert alert) {
+  final now = DateTime.now();
+  if (_lastAlertOpen != null && now.difference(_lastAlertOpen!) < const Duration(seconds: 2)) {
+    return;
+  }
+  final nav = navigatorKey.currentState;
+  if (nav == null) {
+    _pendingAlert = alert;
+    return;
+  }
+  _lastAlertOpen = now;
+  nav.push(MaterialPageRoute(
+    builder: (_) => GuardScreen(focusEventId: alert.guardEventId),
+  ));
+}
+
+Future<void> _recordPush(RemoteMessage message) async {
+  final alert = alertFromMessage(message);
   await AlertHistoryService.persistIncoming(
     alert.title,
     alert.body,
@@ -154,10 +156,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     // Com payload de notificação o Android já mostra o aviso. Um show() local
     // aqui gerava o segundo balão (e, no Samsung, um ícone inválido derrubava o app).
     if (message.notification == null) {
-      final alert = alertFromPush(
-        data: message.data.map((key, value) => MapEntry(key, value.toString())),
-      );
-      _showNtfyNotification(plugin, alert.title, alert.body);
+      _showAlertNotification(plugin, alertFromMessage(message));
       debugPrint('[kTsentinel FCM] Notificação local exibida em segundo plano');
     }
   } catch (e, stackTrace) {
@@ -239,9 +238,10 @@ class _SentinelAppState extends State<SentinelApp> {
       debugPrint('[kTsentinel] Sistema operacional não Android: sem serviços de FCM.');
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_pendingOpenAlerts) {
-        _pendingOpenAlerts = false;
-        openDoorbellAlerts();
+      final pending = _pendingAlert;
+      if (pending != null) {
+        _pendingAlert = null;
+        openAlert(pending);
       }
     });
   }
@@ -287,15 +287,11 @@ class _SentinelAppState extends State<SentinelApp> {
         debugPrint('[kTsentinel FCM] Corpo: ${message.notification?.body ?? message.data['body'] ?? 'sem corpo'}');
 
         try {
-          final alert = alertFromPush(
-            notificationTitle: message.notification?.title,
-            notificationBody: message.notification?.body,
-            data: message.data.map((key, value) => MapEntry(key, value.toString())),
-          );
+          final alert = alertFromMessage(message);
           await AlertHistoryService.instance.addAlert(
             AlertEntry(title: alert.title, body: alert.body, id: message.messageId),
           );
-          _showNtfyNotification(_fcmNotificationsPlugin, alert.title, alert.body);
+          _showAlertNotification(_fcmNotificationsPlugin, alert);
         } catch (e, stackTrace) {
           debugPrint('[kTsentinel FCM] Erro ao processar mensagem em primeiro plano: $e\n$stackTrace');
         }
@@ -305,7 +301,7 @@ class _SentinelAppState extends State<SentinelApp> {
         debugPrint('[kTsentinel FCM] Abertura via toque na notificação: ${message.data}');
         await _recordPush(message);
         await AlertHistoryService.instance.load();
-        openDoorbellAlerts();
+        openAlert(alertFromMessage(message));
       });
 
       final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
@@ -313,7 +309,7 @@ class _SentinelAppState extends State<SentinelApp> {
         debugPrint('[kTsentinel FCM] Notificação aberta ao iniciar o app: ${initialMessage.data}');
         await _recordPush(initialMessage);
         await AlertHistoryService.instance.load();
-        openDoorbellAlerts();
+        openAlert(alertFromMessage(initialMessage));
       }
 
       // Subscribe to all module FCM topics

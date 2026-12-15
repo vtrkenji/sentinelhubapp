@@ -24,6 +24,28 @@ void main() {
     final alert = alertFromPush(data: {'type': 'doorbell'});
     expect(alert.title, 'kTsentinel - Casa');
     expect(alert.body, 'Campainha acionada');
+    expect(alert.source, 'doorbell');
+    expect(alert.guardEventId, isNull);
+  });
+
+  test('push do Guard aponta o evento para abrir a foto', () {
+    final alert = alertFromPush(data: {
+      'source': 'guard',
+      'kind': 'loiter',
+      'title': 'kTsentinel - Casa',
+      'body': 'Pessoa parada há 5s: Camera 1 às 12:00:00',
+      'eventId': '42',
+      'cameraId': '1',
+      'cameraName': 'Camera 1',
+    });
+
+    expect(alert.source, 'guard');
+    expect(alert.kind, 'loiter');
+    expect(alert.guardEventId, 42);
+
+    final roundTrip = alertFromPayload(alert.encode());
+    expect(roundTrip.guardEventId, 42);
+    expect(roundTrip.cameraName, 'Camera 1');
   });
 
   test('o mesmo push não entra duas vezes no histórico', () async {
