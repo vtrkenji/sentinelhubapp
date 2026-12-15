@@ -8,6 +8,7 @@ import '../config/app_config.dart';
 import '../models/camera.dart';
 import '../services/alert_history_service.dart';
 import '../services/camera_service.dart';
+import '../services/update_service.dart';
 import 'home/camera_stream_tile.dart';
 import 'guard_screen.dart';
 import 'modules_and_cameras_screen.dart';
@@ -22,12 +23,20 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late Future<List<Camera>> _camerasFuture;
+  bool _updateAvailable = false;
 
   @override
   void initState() {
     super.initState();
     _loadCameras();
     _stopLegacyForegroundService();
+    _refreshUpdateBadge();
+  }
+
+  Future<void> _refreshUpdateBadge() async {
+    final available = await UpdateService.hasUpdate();
+    if (!mounted) return;
+    setState(() => _updateAvailable = available);
   }
 
   Future<void> _stopLegacyForegroundService() async {
@@ -53,7 +62,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCameras();
   }
 
-  Widget _bottomAction(IconData icon, String label, VoidCallback onPressed) {
+  Widget _bottomAction(IconData icon, String label, VoidCallback onPressed,
+      {bool alert = false}) {
     return Expanded(
       child: InkWell(
         onTap: onPressed,
@@ -62,17 +72,28 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppConfig.accentColor.withAlpha(28),
-                  borderRadius: BorderRadius.circular(12),
-                  border:
-                      Border.all(color: AppConfig.accentColor.withAlpha(90)),
-                ),
-                child: Icon(icon, size: 24, color: AppConfig.accentColor),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppConfig.accentColor.withAlpha(28),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: AppConfig.accentColor.withAlpha(90)),
+                    ),
+                    child: Icon(icon, size: 24, color: AppConfig.accentColor),
+                  ),
+                  if (alert)
+                    const Positioned(
+                      right: -4,
+                      top: -4,
+                      child: UpdateBadge(),
+                    ),
+                ],
               ),
               const SizedBox(height: 6),
               Text(
@@ -172,12 +193,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   () => _openModules(initialTab: 0)),
               _bottomAction(Icons.memory_rounded, 'Config. ESP32',
                   () => _openModules(initialTab: 1)),
-              _bottomAction(Icons.system_update_alt_rounded, 'Atualizações',
-                  () {
-                Navigator.of(context).push(
+              _bottomAction(
+                  Icons.system_update_alt_rounded, 'Atualizações', () async {
+                await Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const UpdateScreen()),
                 );
-              }),
+                _refreshUpdateBadge();
+              }, alert: _updateAvailable),
             ],
           ),
         ),

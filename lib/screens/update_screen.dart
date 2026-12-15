@@ -9,6 +9,33 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../config/app_config.dart';
+import '../services/update_service.dart';
+
+class UpdateBadge extends StatelessWidget {
+  const UpdateBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 18,
+      height: 18,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: AppConfig.alertColor,
+        shape: BoxShape.circle,
+      ),
+      child: const Text(
+        '!',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
 
 class UpdateScreen extends StatefulWidget {
   const UpdateScreen({super.key});
@@ -41,17 +68,13 @@ class _UpdateScreenState extends State<UpdateScreen> {
 
     try {
       final packageInfo = await PackageInfo.fromPlatform();
-      String localVersion = packageInfo.version;
-      if (!localVersion.startsWith('v')) {
-        localVersion = 'v$localVersion';
-      }
-      _currentVersion = localVersion;
+      _currentVersion = normalizeAppVersion(packageInfo.version);
 
       final response = await http.get(Uri.parse('https://api.github.com/repos/vtrkenji/sentinelhubapp/releases/latest'));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        _latestVersion = data['tag_name'] ?? '';
+        _latestVersion = normalizeAppVersion((data['tag_name'] ?? '').toString());
         _releaseNotes = data['body'] ?? '';
 
         if (data['assets'] != null) {
@@ -78,11 +101,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
           }
         }
 
-        if (_latestVersion.isNotEmpty && _latestVersion != _currentVersion) {
-          _hasUpdate = true;
-        } else {
-          _hasUpdate = false;
-        }
+        _hasUpdate = appUpdateAvailable(_currentVersion, _latestVersion);
       }
     } catch (e) {
       debugPrint('Erro ao verificar atualizações: $e');
@@ -260,10 +279,17 @@ try {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.system_update_alt,
-                    size: 64,
-                    color: AppConfig.accentColor,
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(
+                        Icons.system_update_alt,
+                        size: 64,
+                        color: AppConfig.accentColor,
+                      ),
+                      if (_hasUpdate)
+                        const Positioned(right: -2, top: -2, child: UpdateBadge()),
+                    ],
                   ),
                   const SizedBox(height: 24),
                   if (_isChecking) ...[

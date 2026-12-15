@@ -1,13 +1,50 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
+
+/// Compara a versão instalada com a tag da release. Sem tag, não há aviso.
+bool appUpdateAvailable(String localVersion, String latestTag) {
+  final latest = normalizeAppVersion(latestTag);
+  if (latest.isEmpty) return false;
+  return normalizeAppVersion(localVersion) != latest;
+}
+
+String normalizeAppVersion(String version) {
+  final text = version.trim();
+  if (text.isEmpty) return text;
+  final body = (text.startsWith('v') || text.startsWith('V')) ? text.substring(1) : text;
+  return 'v$body';
+}
 
 class UpdateService {
   static const String repoOwner = 'vtrkenji';
   static const String repoName = 'sentinelhubapp';
+
+  /// True só quando o GitHub tem uma tag diferente da versão instalada.
+  static Future<bool> hasUpdate() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final response = await http
+          .get(
+            Uri.parse(
+                'https://api.github.com/repos/$repoOwner/$repoName/releases/latest'),
+            headers: {'Accept': 'application/vnd.github.v3+json'},
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return false;
+      final data = jsonDecode(response.body);
+      return appUpdateAvailable(
+          info.version, (data['tag_name'] ?? '').toString());
+    } catch (e) {
+      debugPrint('[Update] sem aviso de versão: $e');
+      return false;
+    }
+  }
 
   /// Verifica se há nova versão no GitHub, baixa o APK e dispara a instalação
   static Future<void> checkAndDownloadUpdate(BuildContext context) async {
