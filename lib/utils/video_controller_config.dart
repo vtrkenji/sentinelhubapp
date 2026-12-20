@@ -28,8 +28,9 @@ VideoControllerConfiguration getVideoControllerConfiguration() {
 /// Aplica as mesmas opções de RTSP em todas as telas, depois do player existir.
 /// O `hwdec` da configuração sozinho não impede um `setProperty` posterior.
 ///
-/// Ao vivo não enche buffer antes de mostrar. O FFmpeg, por padrão, sonda o
-/// fluxo por vários segundos. No PC e no celular isso é a demora para abrir.
+/// A sonda continua curta para o primeiro quadro aparecer rápido. Um cache
+/// pequeno segura o jitter do Wi-Fi e do DNS. O áudio começa desligado: se a
+/// câmera anuncia a faixa e não envia pacote, o mpv congela no primeiro quadro.
 Future<void> applyLiveStreamProperties(Player player) async {
   if (kIsWeb) return;
   final dynamic native = player.platform;
@@ -37,20 +38,55 @@ Future<void> applyLiveStreamProperties(Player player) async {
   await native.setProperty('hwdec', 'no');
   await native.setProperty('untimed', 'yes');
   await native.setProperty('video-sync', 'desync');
+  // A Varanda2 anuncia PCM A-law e não manda pacote de áudio. O mpv espera
+  // esse áudio e congela no primeiro quadro. Sem faixa de áudio o vídeo segue.
+  await native.setProperty('aid', 'no');
   // Só descarta na hora de desenhar. Descartar no decoder pode perder o
   // quadro-chave de um substream com menos de 15 fps e a tela fica preta.
   await native.setProperty('framedrop', 'vo');
-  await native.setProperty('cache', 'no');
+  await native.setProperty('cache', 'yes');
+  await native.setProperty('cache-on-disk', 'no');
+  await native.setProperty('cache-secs', '2');
   await native.setProperty('cache-pause', 'no');
   await native.setProperty('cache-pause-initial', 'no');
-  await native.setProperty('demuxer-readahead-secs', '0');
-  await native.setProperty('demuxer-lavf-analyzeduration', '0.1');
-  await native.setProperty('demuxer-lavf-probe-info', 'nostreams');
+  await native.setProperty('demuxer-readahead-secs', '1');
+  await native.setProperty('demuxer-lavf-analyzeduration', '0.5');
   await native.setProperty(
     'demuxer-lavf-o',
-    'rtsp_transport=tcp,fflags=+nobuffer,flags=low_delay,stimeout=8000000',
+    'rtsp_transport=tcp,stimeout=20000000',
   );
-  await native.setProperty('network-timeout', '8');
+  await native.setProperty('network-timeout', '20');
+}
+
+/// Religa o áudio só quando o usuário pede som. Sem isso o mpv volta a
+/// esperar a faixa muda e o vídeo da lâmpada para.
+Future<void> setLiveAudioEnabled(Player player, bool enabled) async {
+  if (kIsWeb) return;
+  final dynamic native = player.platform;
+  if (native.runtimeType.toString() != 'NativePlayer') return;
+  await native.setProperty('aid', enabled ? 'auto' : 'no');
+}
+
+/// Assinatura do avanço do vídeo ao vivo. Nula quando o mpv ainda não expõe
+/// nenhum contador útil.
+Future<String?> livePlaybackProgress(Player player) async {
+  if (kIsWeb) return null;
+  final dynamic native = player.platform;
+  if (native.runtimeType.toString() != 'NativePlayer') return null;
+
+  final parts = <String>[];
+  for (final name in const ['estimated-frame-number', 'time-pos', 'video-pts']) {
+    try {
+      final value = await native.getProperty(name);
+      if (value is String && value.isNotEmpty && value != 'none') {
+        parts.add('$name=$value');
+      }
+    } catch (_) {
+      // Propriedade ausente neste fluxo: tenta a próxima.
+    }
+  }
+  if (parts.isEmpty) return null;
+  return parts.join('|');
 }
 
 bool livePictureReady(Player player) {

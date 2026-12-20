@@ -6,6 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../config/app_config.dart';
 import '../../models/camera.dart';
+import '../../utils/live_playback_watch.dart';
 import '../../utils/video_controller_config.dart';
 
 class CameraStreamTile extends StatefulWidget {
@@ -35,10 +36,12 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
   bool _audioFailed = false;
   bool _linkFailed = false;
   bool _videoFailed = false;
-  Timer? _stallWatch;
+  bool _reconnecting = false;
+  LivePlaybackWatch? _playbackWatch;
 
   Future<void> _connect() async {
-    if (_isPlaying || _isConnecting) return;
+    if (_isConnecting) return;
+    if (_isPlaying && !_reconnecting) return;
 
     if (!widget.camera.isActive) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -54,7 +57,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       return;
     }
 
-    _stallWatch?.cancel();
+    _playbackWatch?.cancel();
     setState(() {
       _isConnecting = true;
       _hasError = false;
@@ -79,7 +82,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
         throw Exception('Nenhuma URL RTSP válida configurada.');
       }
       if (!Camera.isValidRtspUrl(streamUrl)) {
-        throw Exception('URL RTSP inválida: $streamUrl');
+        throw Exception('URL RTSP inválida.');
       }
 
       try {
@@ -97,7 +100,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       _player!.stream.width.listen((_) => _clearLinkAndVideoIfPictureReady());
 
       await _player!.open(Media(streamUrl), play: true);
-      _armStallWatch();
+      _armPlaybackWatch();
 
       if (mounted) {
         setState(() {
@@ -106,7 +109,8 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
         });
       }
     } catch (e) {
-      _activeTileIds.remove(widget.camera.id);
+      debugPrint('Erro ao conectar a câmera ${widget.camera.name}.');
+      _releasePlayer(removeActiveId: true);
       if (mounted) {
         setState(() {
           _hasError = true;
@@ -148,33 +152,81 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     });
   }
 
-  void _armStallWatch() {
-    _stallWatch?.cancel();
-    _stallWatch = Timer(const Duration(seconds: 20), () {
-      if (!mounted || _player == null || livePictureReady(_player!)) return;
+  void _armPlaybackWatch() {
+    _playbackWatch?.cancel();
+    _playbackWatch = LivePlaybackWatch(
+      player: () => _player,
+      onFirstFrameTimeout: () {
+        if (!mounted) return;
+        setState(() {
+          _linkFailed = true;
+          _videoFailed = true;
+        });
+        unawaited(_reconnectAfterStall());
+      },
+      onStall: () {
+        if (!mounted) return;
+        setState(() {
+          _videoFailed = true;
+        });
+        unawaited(_reconnectAfterStall());
+      },
+    )..start();
+  }
+
+  Future<void> _reconnectAfterStall() async {
+    if (_reconnecting || !mounted) return;
+    _reconnecting = true;
+    debugPrint('Vídeo parado em ${widget.camera.name}; reconectando.');
+    _isMuted = true;
+    _releasePlayer(removeActiveId: false);
+    if (mounted) {
       setState(() {
-        _linkFailed = true;
-        _videoFailed = true;
+        _isPlaying = false;
+        _isConnecting = false;
       });
-    });
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted) {
+      _reconnecting = false;
+      return;
+    }
+    await _connect();
+    _reconnecting = false;
+  }
+
+  void _releasePlayer({required bool removeActiveId}) {
+    _playbackWatch?.cancel();
+    _playbackWatch = null;
+    if (removeActiveId) {
+      _activeTileIds.remove(widget.camera.id);
+    }
+    _player?.dispose();
+    _player = null;
+    _videoController = null;
   }
 
   void _toggleMute() {
     if (_player == null || !mounted) return;
+    final enableAudio = _isMuted;
     setState(() {
       _isMuted = !_isMuted;
-      _player!.setVolume(_isMuted ? 0 : 100);
     });
+    unawaited(() async {
+      try {
+        await setLiveAudioEnabled(_player!, enableAudio);
+        await _player!.setVolume(enableAudio ? 100 : 0);
+      } catch (e) {
+        debugPrint('Erro ao alterar áudio da câmera ${widget.camera.name}.');
+      }
+    }());
   }
 
   void _disconnect() {
-    _stallWatch?.cancel();
-    _activeTileIds.remove(widget.camera.id);
-    _player?.dispose();
+    _reconnecting = false;
+    _releasePlayer(removeActiveId: true);
     if (mounted) {
       setState(() {
-        _player = null;
-        _videoController = null;
         _isPlaying = false;
         _isConnecting = false;
       });
@@ -183,9 +235,8 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
 
   @override
   void dispose() {
-    _stallWatch?.cancel();
-    _activeTileIds.remove(widget.camera.id);
-    _player?.dispose();
+    _reconnecting = false;
+    _releasePlayer(removeActiveId: true);
     super.dispose();
   }
 

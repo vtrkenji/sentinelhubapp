@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../config/app_config.dart';
 import '../../models/camera.dart';
+import '../../utils/live_playback_watch.dart';
 import '../../utils/video_controller_config.dart';
 
 class FocusedLiveViewScreen extends StatefulWidget {
@@ -24,7 +25,8 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
   var _playerReady = false;
   bool _isInitialized = false;
   bool _isFullScreen = false;
-  Timer? _pictureWatch;
+  LivePlaybackWatch? _playbackWatch;
+  bool _reopening = false;
 
   @override
   void initState() {
@@ -53,7 +55,7 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     try {
       await applyLiveStreamProperties(_player);
       await _player.open(Media(streamUrl), play: true);
-      _armPictureWatch();
+      _armPlaybackWatch();
       if (mounted) {
         setState(() {
           _isInitialized = true;
@@ -69,17 +71,44 @@ class _FocusedLiveViewScreenState extends State<FocusedLiveViewScreen> {
     }
   }
 
-  void _armPictureWatch() {
-    _pictureWatch?.cancel();
-    _pictureWatch = Timer(const Duration(seconds: 20), () {
-      if (!mounted || livePictureReady(_player)) return;
-      setState(() => _isInitialized = false);
-    });
+  void _armPlaybackWatch() {
+    _playbackWatch?.cancel();
+    _playbackWatch = LivePlaybackWatch(
+      player: () => _player,
+      onFirstFrameTimeout: () {
+        if (!mounted) return;
+        setState(() => _isInitialized = false);
+        unawaited(_reopenAfterStall());
+      },
+      onStall: () {
+        if (!mounted) return;
+        unawaited(_reopenAfterStall());
+      },
+    )..start();
+  }
+
+  Future<void> _reopenAfterStall() async {
+    if (_reopening || !mounted || !_playerReady) return;
+    _reopening = true;
+    debugPrint('Vídeo parado em ${widget.camera.name}; reconectando.');
+    try {
+      await _player.stop();
+      await applyLiveStreamProperties(_player);
+      await _player.open(Media(widget.camera.activeRtspUrl), play: true);
+      if (mounted) {
+        setState(() => _isInitialized = true);
+      }
+    } catch (e) {
+      debugPrint('Erro ao reconectar a câmera ${widget.camera.name}: $e');
+    } finally {
+      _reopening = false;
+      if (mounted) _armPlaybackWatch();
+    }
   }
 
   @override
   void dispose() {
-    _pictureWatch?.cancel();
+    _playbackWatch?.cancel();
     if (_playerReady) _player.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();

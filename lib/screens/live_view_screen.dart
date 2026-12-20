@@ -6,6 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../config/app_config.dart';
 import '../models/camera.dart';
+import '../utils/live_playback_watch.dart';
 import '../utils/video_controller_config.dart';
 
 class LiveViewScreen extends StatefulWidget {
@@ -20,8 +21,9 @@ class LiveViewScreen extends StatefulWidget {
 class _LiveViewScreenState extends State<LiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
-  Timer? _pictureWatch;
+  LivePlaybackWatch? _playbackWatch;
   String? _pictureError;
+  bool _reopening = false;
 
   @override
   void initState() {
@@ -49,7 +51,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
       // de noite, quando o infravermelho aumenta a taxa de bits.
       final streamUrl = widget.camera.activeRtspUrl;
       await _player.open(Media(streamUrl), play: true);
-      _armPictureWatch();
+      _armPlaybackWatch();
     } catch (e) {
       debugPrint('Erro ao inicializar LiveView RTSP: $e');
       if (!mounted) return;
@@ -60,19 +62,46 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     }
   }
 
-  void _armPictureWatch() {
-    _pictureWatch?.cancel();
-    _pictureWatch = Timer(const Duration(seconds: 20), () {
-      if (!mounted || livePictureReady(_player)) return;
-      setState(() {
-        _pictureError = 'Sem imagem. O Wi-Fi ou o DVR não entregou o vídeo.';
-      });
-    });
+  void _armPlaybackWatch() {
+    _playbackWatch?.cancel();
+    _playbackWatch = LivePlaybackWatch(
+      player: () => _player,
+      onFirstFrameTimeout: () {
+        if (!mounted) return;
+        setState(() {
+          _pictureError = 'Sem imagem. O Wi-Fi ou o DVR não entregou o vídeo.';
+        });
+        unawaited(_reopenAfterStall());
+      },
+      onStall: () {
+        if (!mounted) return;
+        unawaited(_reopenAfterStall());
+      },
+    )..start();
+  }
+
+  Future<void> _reopenAfterStall() async {
+    if (_reopening || !mounted) return;
+    _reopening = true;
+    debugPrint('Vídeo parado em ${widget.camera.name}; reconectando.');
+    try {
+      await _player.stop();
+      await applyLiveStreamProperties(_player);
+      await _player.open(Media(widget.camera.activeRtspUrl), play: true);
+      if (mounted) {
+        setState(() => _pictureError = null);
+      }
+    } catch (e) {
+      debugPrint('Erro ao reconectar LiveView RTSP: $e');
+    } finally {
+      _reopening = false;
+      if (mounted) _armPlaybackWatch();
+    }
   }
 
   @override
   void dispose() {
-    _pictureWatch?.cancel();
+    _playbackWatch?.cancel();
     _player.dispose();
     super.dispose();
   }
