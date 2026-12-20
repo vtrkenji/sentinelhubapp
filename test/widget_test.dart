@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:sentinel_hub/config/app_config.dart';
 import 'package:sentinel_hub/main.dart';
 
 void main() {
@@ -62,7 +63,14 @@ void main() {
     expect(find.text('Portao'), findsWidgets);
     expect(find.text('Varanda'), findsWidgets);
     expect(find.text('Varanda 2'), findsOneWidget);
-    expect(find.text('Abrir live'), findsOneWidget);
+    expect(find.text('Conectar todas'), findsOneWidget);
+
+    final cards = tester.widgetList<Card>(find.byType(Card));
+    expect(cards, isNotEmpty);
+    for (final card in cards) {
+      final shape = card.shape! as RoundedRectangleBorder;
+      expect(shape.side.color, AppConfig.accentColor);
+    }
   });
 
   testWidgets('Home groups cameras that share a group name',
@@ -102,6 +110,6 @@ void main() {
     expect(find.text('Portao'), findsWidgets);
     expect(find.text('Varanda'), findsWidgets);
     expect(find.text('Varanda2'), findsOneWidget);
-    expect(find.text('Abrir live'), findsOneWidget);
+    expect(find.text('Conectar todas'), findsOneWidget);
   });
 }

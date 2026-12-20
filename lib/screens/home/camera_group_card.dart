@@ -3,9 +3,8 @@ import 'package:flutter/material.dart';
 import '../../config/app_config.dart';
 import '../../models/camera.dart';
 import 'camera_stream_tile.dart';
-import 'grouped_live_view_screen.dart';
 
-class CameraGroupCard extends StatelessWidget {
+class CameraGroupCard extends StatefulWidget {
   const CameraGroupCard({
     super.key,
     required this.groupName,
@@ -15,27 +14,28 @@ class CameraGroupCard extends StatelessWidget {
   final String groupName;
   final List<Camera> cameras;
 
-  void _openLive(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => GroupedLiveViewScreen(
-          groupName: groupName,
-          cameras: cameras,
-        ),
-      ),
-    );
+  @override
+  State<CameraGroupCard> createState() => _CameraGroupCardState();
+}
+
+class _CameraGroupCardState extends State<CameraGroupCard> {
+  final ValueNotifier<int> _connectAll = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _connectAll.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.of(context).size.width >= 700;
-    final tileHeight = wide ? 240.0 : 210.0;
+    final wide = MediaQuery.sizeOf(context).width >= 700;
 
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0C171D),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withAlpha(10)),
+        border: Border.all(color: AppConfig.accentColor.withAlpha(90)),
       ),
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
       child: Column(
@@ -48,7 +48,7 @@ class CameraGroupCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  groupName,
+                  widget.groupName,
                   style: const TextStyle(
                     color: AppConfig.textColor,
                     fontWeight: FontWeight.w700,
@@ -57,9 +57,9 @@ class CameraGroupCard extends StatelessWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _openLive(context),
+                onPressed: () => _connectAll.value++,
                 icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                label: const Text('Abrir live'),
+                label: const Text('Conectar todas'),
                 style: TextButton.styleFrom(
                   foregroundColor: AppConfig.accentColor,
                 ),
@@ -68,38 +68,36 @@ class CameraGroupCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           if (wide)
-            SizedBox(
-              height: tileHeight,
-              child: Row(
-                children: [
-                  for (var i = 0; i < cameras.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: CameraStreamTile(
-                        key: ValueKey(cameras[i].id),
-                        camera: cameras[i],
-                      ),
-                    ),
-                  ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < widget.cameras.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(child: _tile(widget.cameras[i])),
                 ],
-              ),
+              ],
             )
           else
             Column(
               children: [
-                for (var i = 0; i < cameras.length; i++) ...[
+                for (var i = 0; i < widget.cameras.length; i++) ...[
                   if (i > 0) const SizedBox(height: 8),
-                  SizedBox(
-                    height: tileHeight,
-                    child: CameraStreamTile(
-                      key: ValueKey(cameras[i].id),
-                      camera: cameras[i],
-                    ),
-                  ),
+                  _tile(widget.cameras[i]),
                 ],
               ],
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _tile(Camera camera) {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: CameraStreamTile(
+        key: ValueKey(camera.id),
+        camera: camera,
+        connectRequests: _connectAll,
       ),
     );
   }

@@ -342,26 +342,42 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
 
                     final entries = buildHomeCameraEntries(cameras);
-                    final width = MediaQuery.of(context).size.width;
-                    final tileHeight = width < 600 ? width * 9 / 16 : 240.0;
 
-                    return ListView.separated(
-                      itemCount: entries.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final entry = entries[index];
-                        if (entry.isGroup) {
-                          return CameraGroupCard(
-                            groupName: entry.groupName!,
-                            cameras: entry.cameras,
-                          );
-                        }
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth;
+                        final crossAxisCount =
+                            width < 600 ? 1 : (width < 1100 ? 2 : 3);
+                        const spacing = 12.0;
+                        final tileWidth =
+                            (width - spacing * (crossAxisCount - 1)) /
+                                crossAxisCount;
+                        final tileHeight = tileWidth / 1.55;
 
-                        return SizedBox(
-                          height: tileHeight,
-                          child: CameraStreamTile(
-                            key: ValueKey(entry.cameras.first.id),
-                            camera: entry.cameras.first,
+                        return SingleChildScrollView(
+                          child: Wrap(
+                            spacing: spacing,
+                            runSpacing: spacing,
+                            children: [
+                              for (final entry in entries)
+                                if (entry.isGroup)
+                                  SizedBox(
+                                    width: width,
+                                    child: CameraGroupCard(
+                                      groupName: entry.groupName!,
+                                      cameras: entry.cameras,
+                                    ),
+                                  )
+                                else
+                                  SizedBox(
+                                    width: tileWidth,
+                                    height: tileHeight,
+                                    child: CameraStreamTile(
+                                      key: ValueKey(entry.cameras.first.id),
+                                      camera: entry.cameras.first,
+                                    ),
+                                  ),
+                            ],
                           ),
                         );
                       },

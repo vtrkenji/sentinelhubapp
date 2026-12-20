@@ -11,9 +11,11 @@ import '../../utils/video_controller_config.dart';
 
 class CameraStreamTile extends StatefulWidget {
   final Camera camera;
+  final Listenable? connectRequests;
 
   const CameraStreamTile({
     required this.camera,
+    this.connectRequests,
     super.key,
   });
 
@@ -24,6 +26,25 @@ class CameraStreamTile extends StatefulWidget {
 class _CameraStreamTileState extends State<CameraStreamTile> {
   static final Set<int> _activeTileIds = <int>{};
   static const int _maxConcurrentStreams = 3;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.connectRequests?.addListener(_connectFromRequest);
+  }
+
+  @override
+  void didUpdateWidget(covariant CameraStreamTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connectRequests == widget.connectRequests) return;
+    oldWidget.connectRequests?.removeListener(_connectFromRequest);
+    widget.connectRequests?.addListener(_connectFromRequest);
+  }
+
+  void _connectFromRequest() {
+    if (!mounted || _isPlaying || _isConnecting) return;
+    unawaited(_connect());
+  }
 
   Player? _player;
   VideoController? _videoController;
@@ -50,7 +71,8 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       return;
     }
 
-    if (_activeTileIds.length >= _maxConcurrentStreams && !_activeTileIds.contains(widget.camera.id)) {
+    if (!_activeTileIds.contains(widget.camera.id) &&
+        _activeTileIds.length >= _maxConcurrentStreams) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Limite de live: apenas 3 câmeras ativas ao mesmo tempo.')),
       );
@@ -58,6 +80,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     }
 
     _playbackWatch?.cancel();
+    _activeTileIds.add(widget.camera.id);
     setState(() {
       _isConnecting = true;
       _hasError = false;
@@ -68,7 +91,6 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
     });
 
     try {
-      _activeTileIds.add(widget.camera.id);
       _player = Player(configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn));
       _videoController = VideoController(
         _player!,
@@ -235,6 +257,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
 
   @override
   void dispose() {
+    widget.connectRequests?.removeListener(_connectFromRequest);
     _reconnecting = false;
     _releasePlayer(removeActiveId: true);
     super.dispose();
@@ -247,7 +270,7 @@ class _CameraStreamTileState extends State<CameraStreamTile> {
       color: const Color(0xFF0C171D),
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        side: BorderSide(color: Colors.white.withAlpha(10), width: 1),
+        side: const BorderSide(color: AppConfig.accentColor, width: 1.5),
         borderRadius: BorderRadius.circular(10),
       ),
       child: _isPlaying && _videoController != null

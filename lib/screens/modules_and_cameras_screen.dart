@@ -130,7 +130,7 @@ class _ModulesAndCamerasScreenState extends State<ModulesAndCamerasScreen>
                 subtitle: Text(
                   camera.liveRtspUrls.length > 1
                       ? '${camera.liveRtspUrls.length} URLs RTSP'
-                      : camera.rtspUrl,
+                      : '1 URL RTSP',
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: Row(
