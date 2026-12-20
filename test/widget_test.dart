@@ -5,6 +5,9 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,5 +30,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nenhuma câmera cadastrada'), findsOneWidget);
+  });
+
+  testWidgets('Home shows one place when a camera has several RTSP URLs',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_cameras': json.encode([
+        {
+          'id': 1,
+          'name': 'Portao',
+          'rtspUrl': 'rtsp://127.0.0.1/portao',
+          'isActive': true,
+        },
+        {
+          'id': 2,
+          'name': 'Varanda',
+          'rtspUrl': 'rtsp://127.0.0.1/varanda',
+          'extraRtspUrls': ['rtsp://127.0.0.1/varanda2'],
+          'isActive': true,
+        },
+      ]),
+    });
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SentinelApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Portao'), findsWidgets);
+    expect(find.text('Varanda'), findsWidgets);
+    expect(find.text('Varanda 2'), findsOneWidget);
+    expect(find.text('Abrir live'), findsOneWidget);
+  });
+
+  testWidgets('Home groups cameras that share a group name',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_cameras': json.encode([
+        {
+          'id': 1,
+          'name': 'Portao',
+          'rtspUrl': 'rtsp://127.0.0.1/portao',
+          'isActive': true,
+        },
+        {
+          'id': 2,
+          'name': 'Varanda',
+          'rtspUrl': 'rtsp://127.0.0.1/varanda',
+          'groupName': 'Varanda',
+          'isActive': true,
+        },
+        {
+          'id': 3,
+          'name': 'Varanda2',
+          'rtspUrl': 'rtsp://127.0.0.1/varanda2',
+          'groupName': 'Varanda',
+          'isActive': true,
+        },
+      ]),
+    });
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const SentinelApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Portao'), findsWidgets);
+    expect(find.text('Varanda'), findsWidgets);
+    expect(find.text('Varanda2'), findsOneWidget);
+    expect(find.text('Abrir live'), findsOneWidget);
   });
 }

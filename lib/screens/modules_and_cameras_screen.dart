@@ -127,7 +127,12 @@ class _ModulesAndCamerasScreenState extends State<ModulesAndCamerasScreen>
               margin: const EdgeInsets.symmetric(vertical: 4.0),
               child: ListTile(
                 title: Text(camera.name),
-                subtitle: Text(camera.rtspUrl, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  camera.liveRtspUrls.length > 1
+                      ? '${camera.liveRtspUrls.length} URLs RTSP'
+                      : camera.rtspUrl,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

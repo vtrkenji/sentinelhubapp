@@ -9,6 +9,8 @@ import '../models/camera.dart';
 import '../services/alert_history_service.dart';
 import '../services/camera_service.dart';
 import '../services/update_service.dart';
+import '../utils/camera_grouping.dart';
+import 'home/camera_group_card.dart';
 import 'home/camera_stream_tile.dart';
 import 'guard_screen.dart';
 import 'modules_and_cameras_screen.dart';
@@ -339,26 +341,28 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     }
 
+                    final entries = buildHomeCameraEntries(cameras);
                     final width = MediaQuery.of(context).size.width;
-                    final crossAxisCount =
-                        width < 600 ? 1 : (width < 1100 ? 2 : 3);
+                    final tileHeight = width < 600 ? width * 9 / 16 : 240.0;
 
-                    return GridView.builder(
-                      itemCount: cameras.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 1.55,
-                      ),
+                    return ListView.separated(
+                      itemCount: entries.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {
-                        final camera = cameras[index];
+                        final entry = entries[index];
+                        if (entry.isGroup) {
+                          return CameraGroupCard(
+                            groupName: entry.groupName!,
+                            cameras: entry.cameras,
+                          );
+                        }
 
-                        return Container(
-                          decoration: const BoxDecoration(
-                            color: Colors.transparent,
+                        return SizedBox(
+                          height: tileHeight,
+                          child: CameraStreamTile(
+                            key: ValueKey(entry.cameras.first.id),
+                            camera: entry.cameras.first,
                           ),
-                          child: CameraStreamTile(camera: camera),
                         );
                       },
                     );
