@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../services/alert_history_service.dart';
@@ -48,6 +49,23 @@ class _GuardScreenState extends State<GuardScreen> {
     _urlCtrl.dispose();
     _tokenCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _openPanel() async {
+    final uri = guardPanelUri(await _service.loadUrl());
+    if (uri == null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Informe o endereço do Guard.')),
+      );
+      return;
+    }
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não abriu $uri')),
+      );
+    }
   }
 
   Future<void> _refresh() async {
@@ -255,6 +273,10 @@ class _GuardScreenState extends State<GuardScreen> {
               ? null
               : [
                   IconButton(
+                      onPressed: _openPanel,
+                      icon: const Icon(Icons.open_in_browser),
+                      tooltip: 'Painel do Guard'),
+                  IconButton(
                       onPressed: _refresh,
                       icon: const Icon(Icons.refresh),
                       tooltip: 'Atualizar'),
@@ -419,6 +441,19 @@ class _GuardScreenState extends State<GuardScreen> {
               value: st.armed,
               activeThumbColor: AppConfig.accentColor,
               onChanged: _toggleArmed,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            color: AppConfig.cardColor,
+            child: ListTile(
+              leading: const Icon(Icons.open_in_browser,
+                  color: AppConfig.accentColor),
+              title: const Text('Painel do Guard'),
+              subtitle: const Text(
+                  'Câmeras e zonas no navegador. Fora de casa usa o DuckDNS; o token fica no app e no navegador, fora do link.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _openPanel,
             ),
           ),
           const SizedBox(height: 16),

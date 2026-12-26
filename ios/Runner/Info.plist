@@ -45,6 +45,11 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O Sentinel-Hub precisa acessar a rede local para se conectar às câmeras IP e DVR.</string>
 	<key>NSAppTransportSecurity</key>

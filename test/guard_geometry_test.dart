@@ -59,4 +59,17 @@ void main() {
     expect(body['loiter_zone'], hasLength(3));
     expect((body['tripwires'] as List).single['name'], 'portão 1');
   });
+
+  test('panel uri uses the saved Guard address without a token', () {
+    expect(
+      guardPanelUri('https://ktsentinelhubapp.duckdns.org:8443/'),
+      Uri.parse('https://ktsentinelhubapp.duckdns.org:8443'),
+    );
+    expect(
+      guardPanelUri('http://192.168.15.200:8765'),
+      Uri.parse('http://192.168.15.200:8765'),
+    );
+    expect(guardPanelUri(''), isNull);
+    expect(guardPanelUri('ftp://example'), isNull);
+  });
 }

@@ -62,6 +62,16 @@ class GuardException implements Exception {
   String toString() => message;
 }
 
+/// URL do painel web do Guard (Câmeras, Zonas). Sem token na query.
+Uri? guardPanelUri(String url) {
+  final trimmed = url.trim().replaceAll(RegExp(r'/+$'), '');
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host.isEmpty) return null;
+  if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+  return uri;
+}
+
 /// Controle remoto do kTsentinel Guard (daemon no notebook) via API HTTPS.
 class GuardService {
   static const _urlKey = 'guard_url';
