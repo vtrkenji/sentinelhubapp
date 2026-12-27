@@ -100,19 +100,11 @@ class StatusBoard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.35,
-            children: [
-              for (final piece in pieces.where((p) => p.group == 'hub'))
-                _tile(piece),
-            ],
-          ),
+          const SizedBox(height: 12),
+          for (final piece in pieces.where((p) => p.group == 'hub')) ...[
+            _tile(piece),
+            const SizedBox(height: 6),
+          ],
           const SizedBox(height: 18),
           const Text(
             'Câmeras',
@@ -251,41 +243,30 @@ class StatusBoard extends StatelessWidget {
       _Tone.unknown => AppConfig.mutedTextColor,
     };
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppConfig.cardColor,
-        border: Border.all(color: const Color(0xFF1D2A31)),
+        color: color.withAlpha(piece.tone == _Tone.unknown ? 18 : 28),
+        border: Border.all(color: color.withAlpha(90)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(piece.icon, color: color, size: 20),
-              const Spacer(),
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          Icon(piece.icon, color: color, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              piece.title,
+              style: const TextStyle(
+                color: AppConfig.textColor,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
               ),
-            ],
-          ),
-          const Spacer(),
-          Text(
-            piece.title,
-            style: const TextStyle(
-              color: AppConfig.mutedTextColor,
-              fontSize: 12,
             ),
           ),
-          const SizedBox(height: 2),
           Text(
             piece.detail,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppConfig.textColor,
-              fontSize: 14,
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -314,10 +295,10 @@ class StatusBoard extends StatelessWidget {
                     ? 'Conectando'
                     : 'Fora do ar';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppConfig.cardColor,
-        border: Border(left: BorderSide(color: color, width: 3)),
+        color: color.withAlpha(28),
+        border: Border.all(color: color.withAlpha(90)),
       ),
       child: Row(
         children: [

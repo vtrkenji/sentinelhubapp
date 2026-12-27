@@ -72,7 +72,7 @@ void main() {
     expect(find.text('Sem conexão'), findsOneWidget);
     expect(find.text('Olho de pessoa'), findsOneWidget);
     expect(find.text('Varanda'), findsOneWidget);
-    expect(find.text('No ar'), findsOneWidget);
+    expect(find.text('No ar'), findsWidgets);
     expect(
       find.text('O notebook está sem internet. Os avisos não saem de casa.'),
       findsOneWidget,
