@@ -5,6 +5,7 @@ import '../config/app_config.dart';
 import '../services/alert_history_service.dart';
 import '../services/guard_service.dart';
 import '../services/monitoring_service.dart';
+import 'status_board.dart';
 
 class GuardScreen extends StatefulWidget {
   const GuardScreen({super.key, this.focusEventId});
@@ -34,6 +35,8 @@ class _GuardScreenState extends State<GuardScreen> {
   bool _needsSetup = false;
   String? _error;
   bool _openedFocus = false;
+  bool? _phoneOnline;
+  bool _guardOnline = false;
   final _urlCtrl = TextEditingController();
   final _tokenCtrl = TextEditingController();
 
@@ -97,6 +100,7 @@ class _GuardScreenState extends State<GuardScreen> {
     } catch (e) {
       _error = e.toString();
     }
+    final phoneOnline = await phoneHasInternet();
     try {
       final st = await _service.status();
       final sch = await _service.loadSchedule();
@@ -107,6 +111,8 @@ class _GuardScreenState extends State<GuardScreen> {
         _needsSetup = false;
         _error = null;
         _status = st;
+        _guardOnline = true;
+        _phoneOnline = phoneOnline;
         _scheduleEnabled = sch.enabled;
         _windows = sch.windows;
         _settings = cfg;
@@ -117,6 +123,8 @@ class _GuardScreenState extends State<GuardScreen> {
       final msg = e.toString();
       setState(() {
         _error = msg;
+        _guardOnline = false;
+        _phoneOnline = phoneOnline;
         if (msg.contains('Token') || msg.contains('endereço')) {
           _needsSetup = true;
           _urlCtrl.text = url;
@@ -253,7 +261,7 @@ class _GuardScreenState extends State<GuardScreen> {
   Widget build(BuildContext context) {
     final st = _status;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         backgroundColor: AppConfig.backgroundColor,
         appBar: AppBar(
@@ -261,10 +269,14 @@ class _GuardScreenState extends State<GuardScreen> {
           bottom: _needsSetup
               ? null
               : const TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
                   indicatorColor: AppConfig.accentColor,
                   labelColor: AppConfig.accentColor,
+                  unselectedLabelColor: AppConfig.mutedTextColor,
                   tabs: [
                     Tab(text: 'Alertas'),
+                    Tab(text: 'Status'),
                     Tab(text: 'Controle'),
                     Tab(text: 'Ajustes')
                   ],
@@ -298,8 +310,19 @@ class _GuardScreenState extends State<GuardScreen> {
             ? _connectionForm(firstTime: st == null)
             : _loading && st == null
                 ? const Center(child: CircularProgressIndicator())
-                : TabBarView(
-                    children: [_alertsTab(), _controlTab(st), _settingsTab()]),
+                : TabBarView(children: [
+                    _alertsTab(),
+                    StatusBoard(
+                      loading: _loading,
+                      guardOnline: _guardOnline,
+                      phoneOnline: _phoneOnline,
+                      status: _status,
+                      error: _error,
+                      onRefresh: _refresh,
+                    ),
+                    _controlTab(st),
+                    _settingsTab()
+                  ]),
       ),
     );
   }

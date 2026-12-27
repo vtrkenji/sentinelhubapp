@@ -21,7 +21,10 @@ class IncomingAlert {
     this.cameraName,
   });
 
-  int? get guardEventId => source == 'guard' ? int.tryParse(eventId ?? '') : null;
+  int? get guardEventId =>
+      source == 'guard' && kind != 'health' ? int.tryParse(eventId ?? '') : null;
+
+  bool get isHealth => source == 'guard' && kind == 'health';
 
   String encode() => jsonEncode({
         'source': source,

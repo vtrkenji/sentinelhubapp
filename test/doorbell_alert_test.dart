@@ -28,6 +28,21 @@ void main() {
     expect(alert.guardEventId, isNull);
   });
 
+  test('push de saúde do Guard abre o painel, sem foto de evento', () {
+    final alert = alertFromPush(data: {
+      'source': 'guard',
+      'kind': 'health',
+      'title': 'kTsentinel - Casa',
+      'body': 'Câmera offline: Varanda',
+    });
+
+    expect(alert.source, 'guard');
+    expect(alert.kind, 'health');
+    expect(alert.isHealth, isTrue);
+    expect(alert.guardEventId, isNull);
+    expect(alert.body, 'Câmera offline: Varanda');
+  });
+
   test('push do Guard aponta o evento para abrir a foto', () {
     final alert = alertFromPush(data: {
       'source': 'guard',

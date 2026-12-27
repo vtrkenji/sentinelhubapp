@@ -2,7 +2,7 @@ name: sentinel_hub
 description: "Sistema de monitoramento e automação Sentinel-Hub"
 publish_to: 'none'
 
-version: 1.1.24+1
+version: 1.1.25+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

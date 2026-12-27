@@ -25,8 +25,17 @@ class GuardWindow {
 }
 
 class GuardStatus {
-  GuardStatus(
-      {required this.armed, required this.active, required this.cameras});
+  GuardStatus({
+    required this.armed,
+    required this.active,
+    required this.cameras,
+    this.watching = false,
+    this.personModel = 'off',
+    this.internet,
+    this.fcmConfigured = false,
+    this.warnings = const [],
+    this.cameraStates = const [],
+  });
 
   /// Armado manualmente (botão).
   final bool armed;
@@ -34,6 +43,32 @@ class GuardStatus {
   /// Armado de fato agora (botão + agenda).
   final bool active;
   final int cameras;
+  final bool watching;
+  final String personModel;
+  final bool? internet;
+  final bool fcmConfigured;
+  final List<String> warnings;
+  final List<Map<String, dynamic>> cameraStates;
+
+  factory GuardStatus.fromJson(Map<String, dynamic> r) {
+    final cams = (r['cameras'] as List?) ?? const [];
+    return GuardStatus(
+      armed: r['armed'] == true,
+      active: r['scheduleActive'] == true,
+      cameras: cams.length,
+      watching: r['scheduleActive'] == true,
+      personModel: (r['personModel'] ?? r['eye'] ?? 'off').toString(),
+      internet: r['internet'] is bool ? r['internet'] as bool : null,
+      fcmConfigured: r['fcmConfigured'] == true,
+      warnings: ((r['warnings'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      cameraStates: cams
+          .whereType<Map>()
+          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+          .toList(),
+    );
+  }
 }
 
 /// Corpo do PUT de geometria. Mantém zonas e a linha; só troca o que veio no patch.
@@ -142,11 +177,7 @@ class GuardService {
 
   Future<GuardStatus> status() async {
     final r = await _call('GET', '/v1/status');
-    return GuardStatus(
-      armed: r['armed'] == true,
-      active: r['scheduleActive'] == true,
-      cameras: (r['cameras'] as List?)?.length ?? 0,
-    );
+    return GuardStatus.fromJson(r);
   }
 
   Future<void> setArmed(bool armed) =>
