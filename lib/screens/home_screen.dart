@@ -7,13 +7,15 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../config/app_config.dart';
 import '../models/camera.dart';
 import '../services/alert_history_service.dart';
+import '../services/app_nav.dart';
 import '../services/camera_service.dart';
 import '../services/update_service.dart';
 import '../utils/camera_grouping.dart';
+import 'guard_screen.dart';
 import 'home/camera_group_card.dart';
 import 'home/camera_stream_tile.dart';
-import 'guard_screen.dart';
 import 'modules_and_cameras_screen.dart';
+import 'settings_hub_screen.dart';
 import 'update_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -33,12 +35,25 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCameras();
     _stopLegacyForegroundService();
     _refreshUpdateBadge();
+    AppNav.tab.addListener(_onNav);
+    AppNav.focusEventId.addListener(_onNav);
   }
 
   Future<void> _refreshUpdateBadge() async {
     final available = await UpdateService.hasUpdate();
     if (!mounted) return;
     setState(() => _updateAvailable = available);
+  }
+
+  @override
+  void dispose() {
+    AppNav.tab.removeListener(_onNav);
+    AppNav.focusEventId.removeListener(_onNav);
+    super.dispose();
+  }
+
+  void _onNav() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _stopLegacyForegroundService() async {
@@ -55,338 +70,255 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _openModules({int initialTab = 0}) async {
+  Future<void> _openCamerasSetup() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ModulesAndCamerasScreen(initialTabIndex: initialTab),
+        builder: (_) => const ModulesAndCamerasScreen(initialTabIndex: 0),
       ),
     );
     _loadCameras();
   }
 
-  Widget _bottomAction(IconData icon, String label, VoidCallback onPressed,
-      {bool alert = false}) {
-    return Expanded(
-      child: InkWell(
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppConfig.accentColor.withAlpha(28),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: AppConfig.accentColor.withAlpha(90)),
-                    ),
-                    child: Icon(icon, size: 24, color: AppConfig.accentColor),
-                  ),
-                  if (alert)
-                    const Positioned(
-                      right: -4,
-                      top: -4,
-                      child: UpdateBadge(),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppConfig.textColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final tab = AppNav.tab.value;
     return Scaffold(
       backgroundColor: AppConfig.backgroundColor,
       appBar: AppBar(
         backgroundColor: const Color(0xFF090E13),
         elevation: 0,
         automaticallyImplyLeading: false,
-        toolbarHeight: 76,
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: SvgPicture.asset(
-            'assets/logo/sentinelhub_logo.svg',
-            width: 280,
-            height: 46,
-            semanticsLabel: 'kTsentinel logo',
-          ),
-        ),
-        actions: [
-          AnimatedBuilder(
-            animation: AlertHistoryService.instance,
-            builder: (context, _) {
-              final count = AlertHistoryService.instance.unreadCount;
-              return IconButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const GuardScreen()),
+        toolbarHeight: tab == AppNav.cameras ? 76 : 64,
+        title: tab == AppNav.cameras
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: SvgPicture.asset(
+                  'assets/logo/sentinelhub_logo.svg',
+                  width: 280,
+                  height: 46,
+                  semanticsLabel: 'kTsentinel logo',
                 ),
-                tooltip: 'Alertas e Guard',
-                iconSize: 26,
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    const Icon(Icons.notifications_rounded,
-                        color: AppConfig.accentColor),
-                    if (count > 0)
-                      Positioned(
-                        right: -3,
-                        top: -3,
-                        child: Container(
-                          padding: const EdgeInsets.all(4.5),
-                          decoration: const BoxDecoration(
-                            color: AppConfig.alertColor,
-                            shape: BoxShape.circle,
-                          ),
-                          constraints:
-                              const BoxConstraints(minWidth: 16, minHeight: 16),
-                          child: Text(
-                            count > 9 ? '9+' : '$count',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
+              )
+            : Text(_titleFor(tab)),
+        actions: const [SizedBox(width: 14)],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        backgroundColor: const Color(0xFF090E13),
+        indicatorColor: AppConfig.accentColor.withAlpha(40),
+        onDestinationSelected: (index) {
+          AppNav.tab.value = index;
+          if (index == AppNav.cameras) _loadCameras();
+          if (index == AppNav.alerts) {
+            AlertHistoryService.instance.markAllRead();
+          }
+          if (index == AppNav.settings) _refreshUpdateBadge();
+        },
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.videocam_outlined),
+            selectedIcon: Icon(Icons.videocam_rounded),
+            label: 'Câmeras',
           ),
-          const SizedBox(width: 14),
+          NavigationDestination(
+            icon: AnimatedBuilder(
+              animation: AlertHistoryService.instance,
+              builder: (context, _) {
+                final count = AlertHistoryService.instance.unreadCount;
+                return Badge(
+                  isLabelVisible: count > 0,
+                  label: Text(count > 9 ? '9+' : '$count'),
+                  child: const Icon(Icons.notifications_outlined),
+                );
+              },
+            ),
+            selectedIcon: const Icon(Icons.notifications_rounded),
+            label: 'Alertas',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Casa',
+          ),
+          NavigationDestination(
+            icon: _settingsIcon(selected: false),
+            selectedIcon: _settingsIcon(selected: true),
+            label: 'Ajustes',
+          ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          decoration: const BoxDecoration(
-            color: Color(0xFF090E13),
-            border: Border(top: BorderSide(color: Color(0xFF1D2A31))),
+      body: switch (tab) {
+        AppNav.alerts => GuardScreen(
+            embedded: true,
+            section: GuardSection.alerts,
+            focusEventId: AppNav.focusEventId.value,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            children: [
-              _bottomAction(Icons.videocam_rounded, 'Módulos e câmeras',
-                  () => _openModules(initialTab: 0)),
-              _bottomAction(Icons.memory_rounded, 'Config. ESP32',
-                  () => _openModules(initialTab: 1)),
-              _bottomAction(
-                  Icons.system_update_alt_rounded, 'Atualizações', () async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const UpdateScreen()),
-                );
-                _refreshUpdateBadge();
-              }, alert: _updateAvailable),
-            ],
+        AppNav.house => const GuardScreen(
+            embedded: true,
+            section: GuardSection.house,
           ),
-        ),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 4.0, bottom: 18.0),
-                child: Text(
-                  'Monitoramento',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        color: AppConfig.textColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
+        AppNav.settings => const SettingsHubScreen(),
+        _ => _camerasBody(),
+      },
+    );
+  }
+
+  Widget _settingsIcon({required bool selected}) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(selected ? Icons.tune_rounded : Icons.tune_outlined),
+        if (_updateAvailable)
+          const Positioned(
+            right: -8,
+            top: -6,
+            child: UpdateBadge(),
+          ),
+      ],
+    );
+  }
+
+  String _titleFor(int tab) {
+    return switch (tab) {
+      AppNav.alerts => 'Alertas',
+      AppNav.house => 'Casa',
+      AppNav.settings => 'Ajustes',
+      _ => 'Câmeras',
+    };
+  }
+
+  Widget _camerasBody() {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4.0, bottom: 18.0),
+              child: Text(
+                'Monitoramento',
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: AppConfig.textColor,
+                      fontWeight: FontWeight.w700,
+                    ),
               ),
-              AnimatedBuilder(
-                animation: AlertHistoryService.instance,
-                builder: (context, _) {
-                  final alerts = AlertHistoryService.instance.alerts;
-                  if (alerts.isEmpty) {
-                    return const SizedBox.shrink();
+            ),
+            Expanded(
+              child: FutureBuilder<List<Camera>>(
+                future: _camerasFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
                   }
 
-                  return Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF111F22),
-                      border: Border.all(color: const Color(0xFF294147)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.warning_amber_rounded,
-                            color: AppConfig.alertColor, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            alerts.first.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppConfig.textColor,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
+                  final cameras = (snapshot.data ?? const <Camera>[])
+                      .where((camera) => camera.isActive)
+                      .toList();
+
+                  if (cameras.isEmpty) {
+                    return Center(
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF101C20),
+                          border: Border.all(color: const Color(0xFF1E2E32)),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                color: AppConfig.accentColor.withAlpha(20),
+                                border: Border.all(
+                                    color: AppConfig.accentColor.withAlpha(120)),
+                              ),
+                              child: const Icon(
+                                Icons.videocam_off_rounded,
+                                color: AppConfig.accentColor,
+                                size: 28,
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 18),
+                            const Text(
+                              'Nenhuma câmera cadastrada',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppConfig.textColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 18,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Cadastre as câmeras para começar o monitoramento.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppConfig.mutedTextColor,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: _openCamerasSetup,
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Cadastrar câmeras'),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          alerts.first.body,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppConfig.mutedTextColor,
-                            fontSize: 11,
-                          ),
+                      ),
+                    );
+                  }
+
+                  final entries = buildHomeCameraEntries(cameras);
+
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final crossAxisCount =
+                          width < 600 ? 1 : (width < 1100 ? 2 : 3);
+                      const spacing = 12.0;
+                      final tileWidth =
+                          (width - spacing * (crossAxisCount - 1)) /
+                              crossAxisCount;
+                      final tileHeight = tileWidth / 1.55;
+
+                      return SingleChildScrollView(
+                        child: Wrap(
+                          spacing: spacing,
+                          runSpacing: spacing,
+                          children: [
+                            for (final entry in entries)
+                              if (entry.isGroup)
+                                SizedBox(
+                                  width: width,
+                                  child: CameraGroupCard(
+                                    groupName: entry.groupName!,
+                                    cameras: entry.cameras,
+                                  ),
+                                )
+                              else
+                                SizedBox(
+                                  width: tileWidth,
+                                  height: tileHeight,
+                                  child: CameraStreamTile(
+                                    key: ValueKey(entry.cameras.first.id),
+                                    camera: entry.cameras.first,
+                                  ),
+                                ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   );
                 },
               ),
-              Expanded(
-                child: FutureBuilder<List<Camera>>(
-                  future: _camerasFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-
-                    final cameras = (snapshot.data ?? const <Camera>[])
-                        .where((camera) => camera.isActive)
-                        .toList();
-
-                    if (cameras.isEmpty) {
-                      return Center(
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(22),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF101C20),
-                            border: Border.all(color: const Color(0xFF1E2E32)),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 58,
-                                height: 58,
-                                decoration: BoxDecoration(
-                                  color: AppConfig.accentColor.withAlpha(20),
-                                  border: Border.all(
-                                      color:
-                                          AppConfig.accentColor.withAlpha(120)),
-                                ),
-                                child: const Icon(
-                                  Icons.videocam_off_rounded,
-                                  color: AppConfig.accentColor,
-                                  size: 28,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              const Text(
-                                'Nenhuma câmera cadastrada',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: AppConfig.textColor,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 18,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Cadastre câmeras ou módulos para começar o monitoramento.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: AppConfig.mutedTextColor,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              ElevatedButton.icon(
-                                onPressed: () => _openModules(initialTab: 0),
-                                icon: const Icon(Icons.add_rounded),
-                                label: const Text('Cadastrar câmeras'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-
-                    final entries = buildHomeCameraEntries(cameras);
-
-                    return LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = constraints.maxWidth;
-                        final crossAxisCount =
-                            width < 600 ? 1 : (width < 1100 ? 2 : 3);
-                        const spacing = 12.0;
-                        final tileWidth =
-                            (width - spacing * (crossAxisCount - 1)) /
-                                crossAxisCount;
-                        final tileHeight = tileWidth / 1.55;
-
-                        return SingleChildScrollView(
-                          child: Wrap(
-                            spacing: spacing,
-                            runSpacing: spacing,
-                            children: [
-                              for (final entry in entries)
-                                if (entry.isGroup)
-                                  SizedBox(
-                                    width: width,
-                                    child: CameraGroupCard(
-                                      groupName: entry.groupName!,
-                                      cameras: entry.cameras,
-                                    ),
-                                  )
-                                else
-                                  SizedBox(
-                                    width: tileWidth,
-                                    height: tileHeight,
-                                    child: CameraStreamTile(
-                                      key: ValueKey(entry.cameras.first.id),
-                                      camera: entry.cameras.first,
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

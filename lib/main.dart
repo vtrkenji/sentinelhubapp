@@ -10,10 +10,10 @@ import 'package:media_kit/media_kit.dart';
 
 import 'config/app_config.dart';
 import 'firebase_options.dart';
-import 'screens/guard_screen.dart';
 import 'screens/home_screen.dart';
 import 'services/alert_history_service.dart';
 import 'services/app_globals.dart';
+import 'services/app_nav.dart';
 import 'services/doorbell_alert.dart';
 import 'services/fcm_subscription_service.dart';
 
@@ -104,9 +104,8 @@ void openAlert(IncomingAlert alert) {
     return;
   }
   _lastAlertOpen = now;
-  nav.push(MaterialPageRoute(
-    builder: (_) => GuardScreen(focusEventId: alert.guardEventId),
-  ));
+  nav.popUntil((route) => route.isFirst);
+  AppNav.openAlerts(eventId: alert.guardEventId);
 }
 
 Future<void> _recordPush(RemoteMessage message) async {
@@ -429,6 +428,24 @@ class _SentinelAppState extends State<SentinelApp> {
           selectedIconTheme: const IconThemeData(color: AppConfig.accentColor),
           unselectedIconTheme: IconThemeData(color: AppConfig.textColor.withAlpha((0.68 * 255).round())),
           type: BottomNavigationBarType.fixed,
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF090E13),
+          indicatorColor: AppConfig.accentColor.withAlpha(40),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return TextStyle(
+              color: selected ? AppConfig.accentColor : AppConfig.mutedTextColor,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            );
+          }),
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            final selected = states.contains(WidgetState.selected);
+            return IconThemeData(
+              color: selected ? AppConfig.accentColor : AppConfig.mutedTextColor,
+            );
+          }),
         ),
         snackBarTheme: const SnackBarThemeData(
           backgroundColor: AppConfig.cardColor,

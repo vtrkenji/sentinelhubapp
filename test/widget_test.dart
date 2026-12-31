@@ -13,9 +13,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:sentinel_hub/config/app_config.dart';
 import 'package:sentinel_hub/main.dart';
+import 'package:sentinel_hub/services/app_nav.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    AppNav.tab.value = AppNav.cameras;
+    AppNav.focusEventId.value = null;
+  });
 
   testWidgets('App loads kTsentinel command center', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -31,6 +37,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nenhuma câmera cadastrada'), findsOneWidget);
+    expect(find.text('Câmeras'), findsOneWidget);
+    expect(find.text('Alertas'), findsOneWidget);
+    expect(find.byIcon(Icons.notifications_rounded), findsNothing);
+    expect(find.text('Casa'), findsOneWidget);
+    expect(find.text('Ajustes'), findsOneWidget);
+  });
+
+  testWidgets('Ajustes reúne vigia, câmeras, módulos e atualizações',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const SentinelApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ajustes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Funções e horários'), findsOneWidget);
+    expect(find.text('Conexão do Guard'), findsOneWidget);
+    expect(find.text('Câmeras'), findsWidgets);
+    expect(find.text('Módulos ESP32'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Atualizações'), 200);
+    expect(find.text('Atualizações'), findsOneWidget);
   });
 
   testWidgets('Home shows one place when a camera has several RTSP URLs',
