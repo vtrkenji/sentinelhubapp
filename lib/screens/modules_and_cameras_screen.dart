@@ -5,14 +5,17 @@ import '../services/camera_service.dart';
 import 'camera_edit_screen.dart';
 import '../models/hardware_module.dart';
 import '../services/module_service.dart';
+import 'guard_screen.dart';
 import 'module_edit_screen.dart';
 
 class ModulesAndCamerasScreen extends StatefulWidget {
   final int initialTabIndex;
+  final bool embedded;
 
   const ModulesAndCamerasScreen({
     super.key,
     this.initialTabIndex = 0,
+    this.embedded = false,
   });
 
   @override
@@ -35,9 +38,9 @@ class _ModulesAndCamerasScreenState extends State<ModulesAndCamerasScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
     );
     _tabController.addListener(_handleTabChanged);
     _loadCameras();
@@ -71,33 +74,60 @@ class _ModulesAndCamerasScreenState extends State<ModulesAndCamerasScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Módulos e Câmeras'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(icon: Icon(Icons.videocam), text: 'Câmeras'),
-            Tab(icon: Icon(Icons.developer_board), text: 'Módulos'),
+    final tabs = TabBar(
+      controller: _tabController,
+      indicatorColor: AppConfig.accentColor,
+      labelColor: AppConfig.accentColor,
+      unselectedLabelColor: AppConfig.mutedTextColor,
+      tabs: const [
+        Tab(icon: Icon(Icons.videocam), text: 'Cadastro'),
+        Tab(icon: Icon(Icons.developer_board), text: 'Módulos'),
+        Tab(icon: Icon(Icons.shield_rounded), text: 'Guard'),
+      ],
+    );
+    final views = TabBarView(
+      controller: _tabController,
+      children: [
+        _buildCamerasTab(context),
+        _buildModulesTab(context),
+        const GuardScreen(embedded: true, section: GuardSection.vigia),
+      ],
+    );
+    final fab = _tabController.index == 2
+        ? null
+        : FloatingActionButton(
+            onPressed: _tabController.index == 0
+                ? () => _editCamera(null)
+                : () => _editModule(null),
+            tooltip: _tabController.index == 0
+                ? 'Adicionar Nova Câmera'
+                : 'Adicionar Novo Módulo',
+            child: const Icon(Icons.add),
+          );
+
+    if (widget.embedded) {
+      return Scaffold(
+        backgroundColor: AppConfig.backgroundColor,
+        body: Column(
+          children: [
+            Material(
+              color: const Color(0xFF090E13),
+              child: tabs,
+            ),
+            Expanded(child: views),
           ],
         ),
+        floatingActionButton: fab,
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Cadastro, módulos e Guard'),
+        bottom: tabs,
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildCamerasTab(context),
-          _buildModulesTab(context),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _tabController.index == 0
-            ? () => _editCamera(null)
-            : () => _editModule(null),
-        tooltip: _tabController.index == 0
-            ? 'Adicionar Nova Câmera'
-            : 'Adicionar Novo Módulo',
-        child: const Icon(Icons.add),
-      ),
+      body: views,
+      floatingActionButton: fab,
     );
   }
 

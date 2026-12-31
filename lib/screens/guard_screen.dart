@@ -43,6 +43,7 @@ class _GuardScreenState extends State<GuardScreen> {
   bool _doorbell = false;
   bool _loading = true;
   bool _needsSetup = false;
+  bool _editingConnection = false;
   String? _error;
   bool _openedFocus = false;
   bool? _phoneOnline;
@@ -237,6 +238,7 @@ class _GuardScreenState extends State<GuardScreen> {
       return;
     }
     await _service.saveConnection(url, token);
+    _editingConnection = false;
     await _refresh();
   }
 
@@ -291,6 +293,7 @@ class _GuardScreenState extends State<GuardScreen> {
               }
               setState(() {
                 _needsSetup = false;
+                _editingConnection = false;
                 _error = null;
               });
             },
@@ -303,7 +306,10 @@ class _GuardScreenState extends State<GuardScreen> {
   @override
   Widget build(BuildContext context) {
     final st = _status;
-    final body = _needsSetup || widget.section == GuardSection.connection
+    final showConnection = _needsSetup ||
+        _editingConnection ||
+        widget.section == GuardSection.connection;
+    final body = showConnection
         ? _connectionForm(firstTime: st == null)
         : _loading && st == null && widget.section != GuardSection.house
             ? const Center(child: CircularProgressIndicator())
@@ -380,6 +386,22 @@ class _GuardScreenState extends State<GuardScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         if (_error != null) _errorCard(),
+        Card(
+          color: AppConfig.cardColor,
+          child: ListTile(
+            leading: const Icon(Icons.link_rounded, color: AppConfig.accentColor),
+            title: const Text('Conexão do Guard'),
+            subtitle: Text(_baseUrl.isEmpty
+                ? 'Endereço e token deste aparelho'
+                : _baseUrl),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => setState(() {
+              _editingConnection = true;
+              _error = null;
+            }),
+          ),
+        ),
+        const SizedBox(height: 16),
         ..._controlChildren(st, includeArm: false),
         const SizedBox(height: 18),
         const Text('Detecção e avisos',

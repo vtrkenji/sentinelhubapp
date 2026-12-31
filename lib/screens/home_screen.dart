@@ -15,7 +15,6 @@ import 'guard_screen.dart';
 import 'home/camera_group_card.dart';
 import 'home/camera_stream_tile.dart';
 import 'modules_and_cameras_screen.dart';
-import 'settings_hub_screen.dart';
 import 'update_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -70,13 +69,11 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _openCamerasSetup() async {
+  Future<void> _openUpdates() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const ModulesAndCamerasScreen(initialTabIndex: 0),
-      ),
+      MaterialPageRoute(builder: (_) => const UpdateScreen()),
     );
-    _loadCameras();
+    await _refreshUpdateBadge();
   }
 
   @override
@@ -101,7 +98,28 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               )
             : Text(_titleFor(tab)),
-        actions: const [SizedBox(width: 14)],
+        actions: [
+          if (tab == AppNav.cameras)
+            IconButton(
+              onPressed: _openUpdates,
+              tooltip: 'Atualizações',
+              iconSize: 26,
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const Icon(Icons.system_update_alt_rounded,
+                      color: AppConfig.accentColor),
+                  if (_updateAvailable)
+                    const Positioned(
+                      right: -6,
+                      top: -6,
+                      child: UpdateBadge(),
+                    ),
+                ],
+              ),
+            ),
+          const SizedBox(width: 14),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
@@ -109,11 +127,13 @@ class _HomeScreenState extends State<HomeScreen> {
         indicatorColor: AppConfig.accentColor.withAlpha(40),
         onDestinationSelected: (index) {
           AppNav.tab.value = index;
-          if (index == AppNav.cameras) _loadCameras();
+          if (index == AppNav.cameras) {
+            _loadCameras();
+            _refreshUpdateBadge();
+          }
           if (index == AppNav.alerts) {
             AlertHistoryService.instance.markAllRead();
           }
-          if (index == AppNav.settings) _refreshUpdateBadge();
         },
         destinations: [
           const NavigationDestination(
@@ -141,9 +161,9 @@ class _HomeScreenState extends State<HomeScreen> {
             selectedIcon: Icon(Icons.home_rounded),
             label: 'Casa',
           ),
-          NavigationDestination(
-            icon: _settingsIcon(selected: false),
-            selectedIcon: _settingsIcon(selected: true),
+          const NavigationDestination(
+            icon: Icon(Icons.tune_outlined),
+            selectedIcon: Icon(Icons.tune_rounded),
             label: 'Ajustes',
           ),
         ],
@@ -158,24 +178,9 @@ class _HomeScreenState extends State<HomeScreen> {
             embedded: true,
             section: GuardSection.house,
           ),
-        AppNav.settings => const SettingsHubScreen(),
+        AppNav.settings => const ModulesAndCamerasScreen(embedded: true),
         _ => _camerasBody(),
       },
-    );
-  }
-
-  Widget _settingsIcon({required bool selected}) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Icon(selected ? Icons.tune_rounded : Icons.tune_outlined),
-        if (_updateAvailable)
-          const Positioned(
-            right: -8,
-            top: -6,
-            child: UpdateBadge(),
-          ),
-      ],
     );
   }
 
@@ -264,7 +269,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             const SizedBox(height: 18),
                             ElevatedButton.icon(
-                              onPressed: _openCamerasSetup,
+                              onPressed: () =>
+                                  AppNav.tab.value = AppNav.settings,
                               icon: const Icon(Icons.add_rounded),
                               label: const Text('Cadastrar câmeras'),
                             ),

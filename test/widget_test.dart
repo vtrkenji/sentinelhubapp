@@ -42,9 +42,10 @@ void main() {
     expect(find.byIcon(Icons.notifications_rounded), findsNothing);
     expect(find.text('Casa'), findsOneWidget);
     expect(find.text('Ajustes'), findsOneWidget);
+    expect(find.byTooltip('Atualizações'), findsOneWidget);
   });
 
-  testWidgets('Ajustes reúne vigia, câmeras, módulos e atualizações',
+  testWidgets('Ajustes abre câmeras, módulos e Guard',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const SentinelApp());
@@ -53,12 +54,13 @@ void main() {
     await tester.tap(find.text('Ajustes'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Funções e horários'), findsOneWidget);
-    expect(find.text('Conexão do Guard'), findsOneWidget);
-    expect(find.text('Câmeras'), findsWidgets);
-    expect(find.text('Módulos ESP32'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Atualizações'), 200);
-    expect(find.text('Atualizações'), findsOneWidget);
+    expect(find.text('Cadastro'), findsOneWidget);
+    expect(find.text('Módulos'), findsOneWidget);
+    expect(find.text('Guard'), findsOneWidget);
+
+    await tester.tap(find.text('Guard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Conectar ao Guard'), findsOneWidget);
   });
 
   testWidgets('Home shows one place when a camera has several RTSP URLs',
